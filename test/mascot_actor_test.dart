@@ -76,11 +76,14 @@ void main() {
           .widget<Opacity>(find.byKey(const ValueKey('mascot-discover-active')))
           .opacity;
       expect(idle * active, 0);
+      expect(idle + active, greaterThanOrEqualTo(0.8));
     }
 
     await tester.pumpWidget(app(false, 0));
     for (final selected in [true, false, true]) {
       await tester.pumpWidget(app(selected, 0));
+      await tester.pump(const Duration(milliseconds: 140));
+      verifySingleFace();
       for (var frame = 0; frame < 20; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         verifySingleFace();

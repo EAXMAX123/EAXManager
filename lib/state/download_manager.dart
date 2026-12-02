@@ -5,12 +5,14 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../app_info.dart';
 import '../data/app_database.dart';
 import '../data/settings_store.dart';
+import '../jm/jm_exception.dart';
 import '../jm/jm_storage.dart';
 import '../services/notification_service.dart';
 import '../services/platform_service.dart';
@@ -86,6 +88,7 @@ class DownloadManager extends ChangeNotifier {
 
   Future<void> init() async {
     await dao.resetRunningTasks();
+    await dao.recoverIncompleteTasks();
     await reload();
   }
 
@@ -155,14 +158,16 @@ class DownloadManager extends ChangeNotifier {
     // 双保险：任何入口都不该给视频建任务或建书架记录
     if (detail.mediaKind.isVideo) return 0;
 
-    final existing = tasks.where(
-      (t) =>
-          t.source == detail.sid.source &&
-          t.albumId == detail.sid.id &&
-          t.chapterId == chapter.id,
+    final existing = tasks.firstWhereOrNull(
+      (t) => t.sid == detail.sid && t.chapterId == chapter.id,
     );
-    if (existing.isNotEmpty && existing.first.status != DownloadStatus.failed) {
-      return 0;
+    if (existing != null) {
+      if (existing.status != DownloadStatus.failed ||
+          _running.contains(existing.id)) {
+        return 0;
+      }
+      await _queueRetry(existing);
+      return 1;
     }
 
     // 同一章只要已经下好了就别再排一次（重新扫描本地时建的任务用的是序号
@@ -258,6 +263,8 @@ class DownloadManager extends ChangeNotifier {
     _tokens[task.id] = token;
 
     try {
+      await _updateTask(task.id, status: DownloadStatus.running);
+      token.throwIfCancelled();
       final source = sources.of(task.source);
       if (source == null) {
         throw SourceException('找不到下载源「${task.source}」');
@@ -266,6 +273,9 @@ class DownloadManager extends ChangeNotifier {
       final detail = await _detailOf(task);
       final chapter =
           detail.chapters.firstWhereOrNull((c) => c.id == task.chapterId) ??
+          detail.chapters.firstWhereOrNull(
+            (c) => c.index == task.chapterIndex,
+          ) ??
           ComicChapter(
             id: task.chapterId,
             title: task.chapterTitle,
@@ -277,7 +287,26 @@ class DownloadManager extends ChangeNotifier {
       if (plan.mediaKind.isVideo) {
         throw const SourceException('视频内容暂不支持下载，请在详情页打开原站观看');
       }
-      await _updateTask(task.id, total: plan.images.length, done: 0);
+      if (plan.images.isEmpty) {
+        throw const SourceException('没有获取到本章的图片，请重试');
+      }
+      final root = await _resolveRoot();
+      final recordedDir = task.dirPath;
+      final dirPath =
+          recordedDir.isNotEmpty && await Directory(recordedDir).exists()
+          ? recordedDir
+          : JmStorage.photoDir(
+              JmStorage.sourceRoot(root, task.source),
+              task.albumId,
+              task.chapterIndex,
+            );
+      await _updateTask(
+        task.id,
+        total: plan.images.length,
+        done: 0,
+        failed: 0,
+        dirPath: dirPath,
+      );
 
       final downloader = ChapterDownloader(
         dio: source.dio,
@@ -292,7 +321,8 @@ class DownloadManager extends ChangeNotifier {
         sid: task.sid,
         plan: plan,
         chapterIndex: task.chapterIndex,
-        root: await _resolveRoot(),
+        root: root,
+        targetDir: dirPath,
         cancelToken: token,
         onProgress: (p) {
           _updateTask(task.id, done: p.done, total: p.total, failed: p.failed);
@@ -314,9 +344,6 @@ class DownloadManager extends ChangeNotifier {
         },
       );
 
-      // 记下实际落盘目录，「已下载」以后就不再靠猜路径
-      await _updateTask(task.id, dirPath: result.dir);
-
       // 这一章大半成功就恢复正常并发，否则降档
       if (result.done > 0 && (result.done - result.failed) * 2 > result.done) {
         _recentFailures = 0;
@@ -324,22 +351,17 @@ class DownloadManager extends ChangeNotifier {
         _recentFailures = (_recentFailures + 1).clamp(0, 3);
       }
 
-      if (result.failed > 0 && result.done == result.failed) {
-        await _updateTask(
-          task.id,
-          status: DownloadStatus.failed,
-          error: '全部图片下载失败，可能是网络或风控问题',
-        );
+      if (result.failed > 0) {
+        final error = result.done == result.failed
+            ? '全部图片下载失败，可能是网络或风控问题'
+            : '缺少 ${result.failed} 张图片，可以重试补齐';
+        await _updateTask(task.id, status: DownloadStatus.failed, error: error);
         await NotificationService.instance.showFailed(
           title: task.chapterTitle,
-          error: '全部图片下载失败',
+          error: error,
         );
       } else {
-        await _updateTask(
-          task.id,
-          status: DownloadStatus.done,
-          error: result.failed > 0 ? '${result.failed} 张失败' : '',
-        );
+        await _updateTask(task.id, status: DownloadStatus.done, error: '');
         await NotificationService.instance.showDone(
           title: task.albumTitle.isEmpty ? task.chapterTitle : task.albumTitle,
           count: result.done,
@@ -349,21 +371,21 @@ class DownloadManager extends ChangeNotifier {
       await _updateTask(task.id, status: DownloadStatus.paused);
       await NotificationService.instance.cancelProgress();
     } on Exception catch (e) {
-      await _updateTask(
-        task.id,
-        status: DownloadStatus.failed,
-        error: e.toString(),
-      );
+      final error = e is JmException ? e.friendlyMessage : e.toString();
+      await _updateTask(task.id, status: DownloadStatus.failed, error: error);
       await NotificationService.instance.showFailed(
         title: task.chapterTitle,
-        error: e.toString(),
+        error: error,
       );
     } finally {
-      _tokens.remove(task.id);
-      _running.remove(task.id);
-      await _syncBookshelf(task.sid);
-      _safeNotify();
-      _pump();
+      try {
+        await _syncBookshelf(task.sid);
+      } finally {
+        _tokens.remove(task.id);
+        _running.remove(task.id);
+        _safeNotify();
+        _pump();
+      }
     }
   }
 
@@ -404,7 +426,7 @@ class DownloadManager extends ChangeNotifier {
     if (status != null || error != null || dirPath != null) {
       _pendingWrites.remove(id);
       await _flushWrites();
-      await dao.upsertTask(updated);
+      await dao.saveTaskProgress(updated);
     } else {
       _scheduleWrite(updated);
     }
@@ -425,9 +447,7 @@ class DownloadManager extends ChangeNotifier {
     if (_pendingWrites.isEmpty) return;
     final batch = _pendingWrites.values.toList();
     _pendingWrites.clear();
-    for (final task in batch) {
-      await dao.upsertTask(task);
-    }
+    await Future.wait(batch.map(dao.saveTaskProgress));
   }
 
   /// 暂停 / 取消
@@ -440,23 +460,26 @@ class DownloadManager extends ChangeNotifier {
 
   /// 重新下载
   Future<void> retryTask(int id) async {
-    final index = tasks.indexWhere((t) => t.id == id);
-    if (index >= 0) {
-      _details.remove(tasks[index].sid.key);
-      // 清过列表的章节重新下载时，要重新出现在下载列表里
-      if (tasks[index].hidden) {
-        await dao.setTaskHidden(id, false);
-        tasks = [...tasks]..[index] = tasks[index].copyWith(hidden: false);
-      }
+    final task = tasks.firstWhereOrNull((t) => t.id == id);
+    if (task == null ||
+        _running.contains(id) ||
+        (task.status != DownloadStatus.failed &&
+            task.status != DownloadStatus.paused)) {
+      return;
     }
-    await _updateTask(
-      id,
-      status: DownloadStatus.pending,
-      done: 0,
-      failed: 0,
-      error: '',
-    );
+    await _queueRetry(task);
     _pump();
+  }
+
+  Future<void> _queueRetry(DownloadTask task) async {
+    _details.remove(task.sid.key);
+    if (task.hidden) {
+      await dao.setTaskHidden(task.id, false);
+      final index = tasks.indexWhere((t) => t.id == task.id);
+      if (index < 0) return;
+      tasks = [...tasks]..[index] = tasks[index].copyWith(hidden: false);
+    }
+    await _updateTask(task.id, status: DownloadStatus.pending, error: '');
   }
 
   Future<void> deleteTask(int id) async {

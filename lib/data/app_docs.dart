@@ -34,6 +34,15 @@ class Changelog {
 
   static const List<ChangeEntry> _mobileEntries = [
     ChangeEntry(
+      version: '1.8.1',
+      date: '2026-12-02',
+      summary: '新增 Hitomi 源和左右翻页',
+      features: [
+        '新增 Hitomi 源，可以搜索、下载漫画，下载后可离线阅读。',
+        '阅读器右上角新增「阅读方向」，可选从左往右或从右往左翻页，自动记住方向和页码。',
+      ],
+    ),
+    ChangeEntry(
       version: '1.7.6',
       date: '2026-10-20',
       summary: '修好「已打包」里的 PDF 无法分享的问题',

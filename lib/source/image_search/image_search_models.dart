@@ -14,6 +14,9 @@ class ImageMatch {
     this.fields = const {},
     this.sourceUrl = '',
     this.thumbnailUrl = '',
+    this.originalImageUrl = '',
+    this.exactMatch = false,
+    this.unscored = false,
   });
 
   /// 来自哪个识图站：SauceNAO / IQDB
@@ -38,6 +41,9 @@ class ImageMatch {
   final String sourceUrl;
 
   final String thumbnailUrl;
+  final String originalImageUrl;
+  final bool exactMatch;
+  final bool unscored;
 
   /// 拿去搜索的关键词：优先作品名，其次作者
   ///
@@ -62,7 +68,9 @@ class ImageMatch {
   /// 就退回按「站 + 图库 + 作品名」区分。
   String get dedupeKey {
     final host = _hostOf(sourceUrl);
-    if (host.isEmpty) return '$engine|$index|$title';
+    if (host.isEmpty) {
+      return '$engine|$index|$title${title.isEmpty ? '|$thumbnailUrl' : ''}';
+    }
     return '$host|${_idOf(sourceUrl)}';
   }
 
@@ -74,11 +82,11 @@ class ImageMatch {
   }
 
   static String _idOf(String url) {
-    final numbers = RegExp(r'\d{3,}')
-        .allMatches(url)
-        .map((e) => e.group(0)!)
-        .toList();
-    return numbers.isEmpty ? url.trim().toLowerCase() : numbers.last;
+    final uri = Uri.tryParse(url.trim());
+    final path = uri?.path ?? '';
+    final match = RegExp(r'^/(?:post/show|posts|artworks|g)/(\d+)(?:/|$)')
+        .firstMatch(path);
+    return match?.group(1) ?? url.trim();
   }
 
   /// 相似度够不够可信
@@ -116,6 +124,8 @@ class ImageSearchReport {
     this.matches = const [],
     this.attempts = const [],
     this.notice = '',
+    this.lensUrl = '',
+    this.recognizedText = const [],
   });
 
   /// 已按相似度降序排好
@@ -125,6 +135,8 @@ class ImageSearchReport {
 
   /// 整体性的提示，比如被限速了、图片太小认不出
   final String notice;
+  final String lensUrl;
+  final List<String> recognizedText;
 
   double get bestSimilarity => matches.isEmpty ? 0 : matches.first.similarity;
 

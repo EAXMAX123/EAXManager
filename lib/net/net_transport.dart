@@ -141,6 +141,7 @@ class NetTransport {
         // Dart 原生支持 http 代理（https 会自动发 CONNECT）
         client.findProxy = (_) => 'PROXY ${config.host}:${config.port}';
       } else {
+        client.findProxy = (_) => 'DIRECT';
         client.connectionFactory = (uri, _, _) async {
           final tunnel = await _socks5Tunnel(config, uri.host, uri.port);
           final socket = await _secureIfNeeded(uri, tunnel);
@@ -157,7 +158,13 @@ class NetTransport {
     // 「先走常规」这一步很关键：DNS 干净的网络里行为和以前完全一样，
     // 只有真的连不上时才多花一次尝试，用户不需要去动任何设置。
     final directFirst = bypassActive;
-    client.connectionFactory = (uri, _, _) async {
+    client.findProxy = (uri) => directFirst || overrides.containsKey(uri.host)
+        ? 'DIRECT'
+        : HttpClient.findProxyFromEnvironment(uri);
+    client.connectionFactory = (uri, proxyHost, proxyPort) async {
+      if (proxyHost != null && proxyPort != null) {
+        return Socket.startConnect(proxyHost, proxyPort);
+      }
       final socket = await _open(uri, directFirst: directFirst);
       return ConnectionTask.fromSocket(Future.value(socket), () {});
     };

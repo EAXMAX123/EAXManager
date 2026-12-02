@@ -492,6 +492,7 @@ class JmClient {
     Map<String, String>? params,
     Map<String, dynamic>? form,
     bool useSecret2 = false,
+    void Function(Map<String, dynamic>)? validatePayload,
   }) async {
     await ensureReady();
 
@@ -499,15 +500,19 @@ class JmClient {
     var relogged = false;
     var attempt = 0;
     while (attempt <= retryTimes) {
+      final domain = _apiDomain!;
       try {
         final data = await _rawApi(
-          _apiDomain!,
+          domain,
           path,
           params: params,
           form: form,
           useSecret2: useSecret2,
         );
-        if (data != null) return data;
+        if (data != null) {
+          validatePayload?.call(data);
+          return data;
+        }
         lastError = JmException.api('接口返回空数据');
       } on JmException catch (e) {
         lastError = e;
@@ -522,14 +527,15 @@ class JmClient {
         }
         // 本子不存在重试也没用
         if (e.kind == JmErrorKind.notFound) rethrow;
-        // 连接被重置 / 被风控：换一条线路再试
-        if (e.kind == JmErrorKind.network || e.kind == JmErrorKind.restricted) {
+        // 并发下载可能已经切走故障线路，此时直接在当前线路重试。
+        if ((e.kind == JmErrorKind.network ||
+                e.kind == JmErrorKind.restricted) &&
+            _apiDomain == domain) {
           await rotateDomain();
         }
       } on Exception catch (e) {
-        // DioException 连接错误等，同样换线路
         lastError = toJmException(e);
-        await rotateDomain();
+        if (_apiDomain == domain) await rotateDomain();
       }
 
       attempt++;
@@ -617,10 +623,19 @@ class JmClient {
   /// 章节详情
   Future<JmPhoto> photoDetail(String photoId) async {
     final id = parseJmId(photoId);
-    final data = await _api('/chapter', params: {'id': id});
-    if (data['name'] == null) {
-      throw JmException.notFound('章节 $id 不存在或已被删除');
-    }
+    final data = await _api(
+      '/chapter',
+      params: {'id': id},
+      validatePayload: (data) {
+        if (data['name'] == null) {
+          throw JmException.notFound('章节 $id 不存在或已被删除');
+        }
+        final images = data['images'];
+        if (images is! List || images.isEmpty) {
+          throw JmException.network('JM 线路未返回本章的图片清单，请重试');
+        }
+      },
+    );
     return JmPhoto.fromJson(data);
   }
 

@@ -28,13 +28,22 @@ class _RetainedTabsState extends State<RetainedTabs>
   final Set<int> _visited = {};
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 180),
+    duration: const Duration(milliseconds: 190),
     value: 1,
   );
-  late final CurvedAnimation _opacity = CurvedAnimation(
+  late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
     curve: Curves.easeOutCubic,
   );
+  late final Animation<double> _opacity = _progress.drive(
+    Tween(begin: 0.88, end: 1.0),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) _controller.value = 1;
+  }
 
   @override
   void didUpdateWidget(RetainedTabs oldWidget) {
@@ -50,7 +59,7 @@ class _RetainedTabsState extends State<RetainedTabs>
 
   @override
   void dispose() {
-    _opacity.dispose();
+    _progress.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -72,10 +81,17 @@ class _RetainedTabsState extends State<RetainedTabs>
                   excluding: index != widget.index,
                   child: PageActivity(
                     active: index == widget.index,
-                    child: FadeTransition(
-                      opacity: _opacity,
-                      child: RepaintBoundary(
-                        child: Builder(builder: widget.builders[index]),
+                    child: AnimatedBuilder(
+                      animation: _progress,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(0, 6 * (1 - _progress.value)),
+                        child: child,
+                      ),
+                      child: FadeTransition(
+                        opacity: _opacity,
+                        child: RepaintBoundary(
+                          child: Builder(builder: widget.builders[index]),
+                        ),
                       ),
                     ),
                   ),

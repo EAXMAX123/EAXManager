@@ -61,8 +61,21 @@ void main() {
         expect(secondInits, 0);
         await tester.tap(find.text('first'));
         await tester.pumpWidget(app(1));
+        final secondPage = find.text('second:0:true:true');
+        final entrance = find
+            .ancestor(of: secondPage, matching: find.byType(FadeTransition))
+            .first;
+        expect(
+          tester.widget<FadeTransition>(entrance).opacity.value,
+          closeTo(reducedMotion ? 1.0 : 0.88, 0.001),
+        );
+        final entranceY = tester.getTopLeft(secondPage).dy;
         await tester.pumpAndSettle();
-        expect(find.text('second:0:true:true'), findsOneWidget);
+        expect(secondPage, findsOneWidget);
+        expect(
+          entranceY - tester.getTopLeft(secondPage).dy,
+          closeTo(reducedMotion ? 0.0 : 6.0, 0.001),
+        );
         expect(
           find.text('first:1:false:false', skipOffstage: false),
           findsOneWidget,

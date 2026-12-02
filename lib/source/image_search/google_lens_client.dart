@@ -116,8 +116,13 @@ class GoogleLensClient {
         : raw.startsWith('/')
         ? 'https://www.google.com$raw'
         : raw;
-    if (!url.startsWith('http')) return null;
-    if (!url.contains('google.')) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        (uri.host != 'google.com' && !uri.host.endsWith('.google.com'))) {
+      return null;
+    }
     return url;
   }
 }

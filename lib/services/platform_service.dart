@@ -6,6 +6,7 @@ library;
 
 import 'dart:io';
 
+
 import 'package:flutter/services.dart';
 
 class PlatformService {
@@ -195,6 +196,21 @@ class PlatformService {
     } on MissingPluginException {
       return false;
     }
+  }
+
+  /// 封面文字识别（Android 端 ML Kit，日文 + 简体中文）
+  ///
+  /// 传已经是 JPEG 的字节（调用方保证最长边不超过 1600px），
+  /// 返回识别出的文字行，已去重、最多 24 行。不支持的平台直接返回空列表，
+  /// 原生识别失败会把异常抛给调用方，由界面决定怎么兜底。
+  static Future<List<String>> recognizeImageText(Uint8List jpeg) async {
+    if (!Platform.isAndroid || jpeg.isEmpty) return <String>[];
+    final lines = await _channel.invokeMethod<List<Object?>>(
+      'recognizeImageText',
+      {'bytes': jpeg},
+    );
+    if (lines == null) return <String>[];
+    return lines.whereType<String>().toList();
   }
 
   /// 通知系统相册重新扫描这些目录

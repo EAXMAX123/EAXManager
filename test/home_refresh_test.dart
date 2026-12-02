@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jm_reader/data/search_history_store.dart';
 import 'package:jm_reader/data/settings_store.dart';
 import 'package:jm_reader/source/comic_source.dart';
 import 'package:jm_reader/source/source_registry.dart';
@@ -9,6 +10,7 @@ import 'package:jm_reader/state/app_services.dart';
 import 'package:jm_reader/ui/pages/home_page.dart';
 import 'package:jm_reader/ui/theme.dart';
 import 'package:jm_reader/ui/widgets/album_tile.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class PendingRequest {
   PendingRequest(this.query, this.page, this.mode);
@@ -86,6 +88,7 @@ class FakeSource implements ComicSource {
 void main() {
   late FakeSource source;
   setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     source = FakeSource();
     AppServices.I.sources = SourceRegistry()..register(source);
     AppServices.I.settings.value = const AppSettings();
@@ -183,6 +186,8 @@ void main() {
     expect(source.searches.last.page, 2);
     source.searches.last.complete('page2', total: 13);
     await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList(SearchHistoryStore.storageKey), ['original']);
     expect(tester.takeException(), isNull);
   });
 
@@ -193,6 +198,170 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('ready failed'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('blank submit shows validation and never records history', (
+    tester,
+  ) async {
+    await showHome(tester);
+    await tester.enterText(find.byType(TextField).first, '   ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(source.searches, isEmpty);
+    expect(find.text('请输入搜索关键词'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(SearchHistoryStore.storageKey);
+    expect(saved, anyOf(isNull, isEmpty));
+  });
+
+  testWidgets(
+    'history persists across HomePage rebuilds, repeat and order kept',
+    (tester) async {
+      await showHome(tester);
+      for (final term in ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+        await search(tester, '  $term  ');
+        source.searches.last.complete('$term-result');
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('g-result-0'), findsOneWidget);
+      expect(find.byKey(const ValueKey('search-history')), findsNothing);
+      await tester.tap(find.byType(TextField).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('search-history')), findsOneWidget);
+      await tester.tap(find.text('搜索').first);
+      await tester.pumpAndSettle();
+      expect(find.text('搜索历史'), findsNothing);
+      expect(find.text('g-result-0'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'draft');
+      await tester.pump();
+
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(SearchHistoryStore.storageKey)!;
+      expect(saved, ['g', 'f', 'e', 'd', 'c', 'b']);
+      expect(saved, isNot(contains('')));
+      expect(saved, isNot(contains('draft')));
+
+      await tester.pumpWidget(const SizedBox());
+      await showHome(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('search-history')), findsNothing);
+
+      final input = find.byType(TextField).first;
+      await tester.tap(input);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(input).focusNode?.hasFocus, isTrue);
+      expect(find.byKey(const ValueKey('search-history')), findsOneWidget);
+      expect(find.text('g'), findsOneWidget);
+      expect(find.text('f'), findsOneWidget);
+      final searchesBefore = source.searches.length;
+      await tester.tap(find.text('e'));
+      await tester.pump();
+      expect(source.searches, hasLength(searchesBefore + 1));
+      expect(source.searches.last.query, 'e');
+      expect(source.searches.last.page, 1);
+      source.searches.last.complete('e-result');
+      await tester.pumpAndSettle();
+      expect(find.text('e-result-0'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await showHome(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('search-history')), findsNothing);
+      final after = prefs.getStringList(SearchHistoryStore.storageKey)!;
+      expect(after, ['e', 'g', 'f', 'd', 'c', 'b']);
+    },
+  );
+
+  testWidgets('empty pane tap closes history and keeps results visible', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      SearchHistoryStore.storageKey: ['alpha'],
+    });
+    await showHome(tester);
+    await search(tester, 'seed');
+    source.searches.single.complete('seed-result');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-history')), findsNothing);
+
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-history')), findsOneWidget);
+
+    await tester.tapAt(const Offset(4, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-history')), findsNothing);
+    expect(find.text('seed-result-0'), findsOneWidget);
+  });
+
+  testWidgets('deleting a term removes only it and keeps dropdown open', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      SearchHistoryStore.storageKey: ['keep', 'drop'],
+    });
+    await showHome(tester);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-history')), findsOneWidget);
+
+    final searchesBefore = source.searches.length;
+    final dropRow = find.widgetWithText(ListTile, 'drop');
+    final deleteButton = find.descendant(
+      of: dropRow,
+      matching: find.byTooltip('删除搜索记录'),
+    );
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    expect(source.searches, hasLength(searchesBefore));
+    expect(find.byKey(const ValueKey('search-history')), findsOneWidget);
+    expect(find.text('keep'), findsOneWidget);
+    expect(find.text('drop'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList(SearchHistoryStore.storageKey), ['keep']);
+  });
+
+  testWidgets('history can scroll above the keyboard on a compact screen', (
+    tester,
+  ) async {
+    const terms = ['六', '五', '四', '三', '二', '一'];
+    SharedPreferences.setMockInitialValues({
+      SearchHistoryStore.storageKey: terms,
+    });
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+    addTearDown(tester.view.reset);
+    await showHome(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+
+    final history = find.byKey(const ValueKey('search-history'));
+    expect(history, findsOneWidget);
+    final scrollable = find.descendant(
+      of: history,
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final oldest = find.text('一');
+    expect(oldest, findsOneWidget);
+    expect(tester.getRect(history).contains(tester.getCenter(oldest)), isTrue);
+    await tester.tap(oldest);
+    await tester.pump();
+    expect(source.searches.single.query, '一');
+    source.searches.single.complete('compact-result');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   for (final brightness in Brightness.values) {

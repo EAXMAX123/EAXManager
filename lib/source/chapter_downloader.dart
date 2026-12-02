@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
 
 import '../jm/jm_scramble.dart';
 import '../jm/jm_storage.dart';
@@ -87,6 +88,7 @@ class ChapterDownloader {
     required ChapterPlan plan,
     required int chapterIndex,
     required String root,
+    String? targetDir,
     void Function(ChapterProgress progress)? onProgress,
     DownloadCancelToken? cancelToken,
   }) async {
@@ -96,18 +98,20 @@ class ChapterDownloader {
       throw const SourceException('视频内容暂不支持下载，请在详情页打开原站观看');
     }
 
-    final dirPath = JmStorage.photoDir(
-      JmStorage.sourceRoot(root, sid.source),
-      sid.id,
-      chapterIndex,
-    );
+    final dirPath =
+        targetDir ??
+        JmStorage.photoDir(
+          JmStorage.sourceRoot(root, sid.source),
+          sid.id,
+          chapterIndex,
+        );
     await JmStorage.ensureDir(dirPath);
 
     // 先把「别进相册」的标记放好再下图片。
     // 等图片落了盘再补标记就晚了——相册早把它们收进去了，
     // 而事后去媒体库里清记录在部分 ROM 上会连文件一起删掉。
     if (hideFromGallery) {
-      await JmStorage.writeNoMedia([JmStorage.sourceRoot(root, sid.source)]);
+      await JmStorage.writeNoMedia([p.dirname(p.dirname(dirPath))]);
     }
 
     final total = plan.images.length;
@@ -118,8 +122,16 @@ class ChapterDownloader {
 
     var cursor = 0;
 
-    // 需要先解析页面才能拿到地址的源（EH），每个下标只解析一次
-    final resolved = <int, ChapterImage>{};
+    final savedPages = <int>{};
+    for (final file in await JmStorage.listImages(dirPath)) {
+      final index = int.tryParse(p.basenameWithoutExtension(file.path));
+      if (index != null &&
+          index > 0 &&
+          index <= total &&
+          await file.length() > 0) {
+        savedPages.add(index);
+      }
+    }
 
     Future<void> worker() async {
       while (true) {
@@ -127,11 +139,22 @@ class ChapterDownloader {
         if (cursor >= total) return;
         final index = cursor++;
 
+        if (savedPages.contains(index + 1)) {
+          await lock.run(() {
+            done++;
+            skipped++;
+          });
+          onProgress?.call(
+            ChapterProgress(done: done, total: total, failed: failed),
+          );
+          continue;
+        }
+
         var image = plan.images[index];
         final resolver = plan.resolve;
         if (resolver != null) {
           try {
-            image = resolved[index] ??= await resolver(index, image);
+            image = await resolver(index, image);
           } on DownloadCancelledException {
             rethrow;
           } on Exception {
@@ -155,17 +178,6 @@ class ChapterDownloader {
         final target = File(
           '$dirPath/${JmStorage.imageFileName(index + 1, suffix)}',
         );
-
-        if (await target.exists() && await target.length() > 0) {
-          await lock.run(() {
-            done++;
-            skipped++;
-          });
-          onProgress?.call(
-            ChapterProgress(done: done, total: total, failed: failed),
-          );
-          continue;
-        }
 
         try {
           await _fetchOne(
@@ -214,6 +226,7 @@ class ChapterDownloader {
     DownloadCancelToken? cancelToken,
   }) async {
     var current = image;
+    final part = File('${target.path}.part');
 
     for (var attempt = 0; attempt <= retryPerImage; attempt++) {
       cancelToken?.throwIfCancelled();
@@ -230,13 +243,22 @@ class ChapterDownloader {
           throw const FormatException('图片响应为空');
         }
 
+        if (sid.source == 'hitomi' && (bytes.length < 12 ||
+            String.fromCharCodes(bytes.take(4)) != 'RIFF' ||
+            String.fromCharCodes(bytes.getRange(8,12)) != 'WEBP')) {
+          throw const FormatException('Hitomi 返回的内容不是 WebP 图片');
+        }
+
         final payload = await _prepare(
           Uint8List.fromList(bytes),
           plan: plan,
           fileName: current.fileName,
           suffix: suffix,
         );
-        await target.writeAsBytes(payload, flush: true);
+        cancelToken?.throwIfCancelled();
+        await part.writeAsBytes(payload, flush: true);
+        cancelToken?.throwIfCancelled();
+        await part.rename(target.path);
         return;
       } on DownloadCancelledException {
         rethrow;
@@ -245,6 +267,12 @@ class ChapterDownloader {
         // 换个地址再试（JM 会轮换图片 CDN 节点）
         current = plan.refresh?.call(index) ?? current;
         await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+      } finally {
+        try {
+          if (await part.exists()) await part.delete();
+        } on FileSystemException {
+          // 下次写入时覆盖临时文件，重扫时也不会把它算作图片。
+        }
       }
     }
   }

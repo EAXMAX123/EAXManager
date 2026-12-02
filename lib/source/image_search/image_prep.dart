@@ -71,6 +71,11 @@ class ImagePrep {
   ///
   /// 返回 null 表示这张图解不开（不是图片，或者格式不支持）。
   static PreparedImage? prepare(Uint8List raw) {
+    final decoded = _decode(raw);
+    return decoded == null ? null : _encode(autocrop(decoded), decoded);
+  }
+
+  static img.Image? _decode(Uint8List raw) {
     // 不是图片的字节会让 decodeImage 直接抛异常（image 包对某些格式是这么干的），
     // 所以这里必须包起来，不能只判 null。
     img.Image? decoded;
@@ -79,9 +84,10 @@ class ImagePrep {
     } on Object {
       return null;
     }
-    if (decoded == null) return null;
+    return decoded == null ? null : img.bakeOrientation(decoded);
+  }
 
-    final cropped = autocrop(decoded);
+  static PreparedImage _encode(img.Image cropped, img.Image decoded) {
     final inset =
         (decoded.width - cropped.width) + (decoded.height - cropped.height);
 
@@ -102,6 +108,47 @@ class ImagePrep {
       image: image,
       inset: inset,
     );
+  }
+
+  /// 长截图先选原尺寸区域，再分别缩放，避免整图缩放后短边太小。
+  static List<ImageRegion>? queryImages(
+    Uint8List raw, {
+    bool includeCrops = true,
+  }) {
+    final decoded = _decode(raw);
+    if (decoded == null) return null;
+    final source = autocrop(decoded);
+    final whole = _encode(source, decoded);
+    final readable = whole.width >= minSide && whole.height >= minSide;
+    final result = <ImageRegion>[
+      if (readable) ImageRegion(label: '整图', bytes: whole.bytes),
+    ];
+    if ((!includeCrops && readable) ||
+        source.width < minSide ||
+        source.height < source.width * _tallRatio) {
+      return result;
+    }
+    final band = (source.height / 2).round().clamp(minSide, source.width * 2);
+    final last = source.height - band;
+    for (final (label, offset) in [
+      ('中段', last ~/ 2),
+      ('上段', 0),
+      ('下段', last),
+    ]) {
+      if (result.length >= (includeCrops ? 3 : 1)) break;
+      final crop = img.copyCrop(
+        source,
+        x: 0,
+        y: offset,
+        width: source.width,
+        height: band,
+      );
+      final prepared = _encode(crop, source);
+      if (prepared.width >= minSide && prepared.height >= minSide) {
+        result.add(ImageRegion(label: label, bytes: prepared.bytes));
+      }
+    }
+    return result;
   }
 
   /// 裁掉四周的纯色边框

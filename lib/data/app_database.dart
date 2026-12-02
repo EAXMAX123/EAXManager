@@ -661,15 +661,7 @@ class AppDao {
       final id = existing.first['id'] as int;
       await db.update(
         'download_task',
-        {
-          'status': task.status.name,
-          'done': task.done,
-          'total': task.total,
-          'failed': task.failed,
-          'error': task.error,
-          'dir_path': task.dirPath,
-          'updated_at': now,
-        },
+        _taskProgress(task, now),
         where: 'id = ?',
         whereArgs: [id],
       );
@@ -691,6 +683,84 @@ class AppDao {
       'hidden': task.hidden ? 1 : 0,
       'created_at': now,
       'updated_at': now,
+    });
+  }
+
+  /// 重扫只补没有任务记录的章节，进度、预期页数和失败原因以原记录为准。
+  Future<void> addScannedTaskIfMissing(DownloadTask task) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        'download_task',
+        columns: ['id'],
+        where: 'source = ? AND album_id = ? AND chapter_index = ?',
+        whereArgs: [task.source, task.albumId, task.chapterIndex],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) return;
+      final now = _now();
+      await txn.insert('download_task', {
+        'source': task.source,
+        'album_id': task.albumId,
+        'album_title': task.albumTitle,
+        'chapter_id': task.chapterId,
+        'chapter_index': task.chapterIndex,
+        'chapter_title': task.chapterTitle,
+        'status': task.status.name,
+        'done': task.done,
+        'total': task.total,
+        'dir_path': task.dirPath,
+        'created_at': now,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    });
+  }
+
+  Future<void> saveTaskProgress(DownloadTask task) async {
+    final db = await _db.database;
+    await db.update(
+      'download_task',
+      _taskProgress(task, _now()),
+      where: 'id = ?',
+      whereArgs: [task.id],
+    );
+  }
+
+  Map<String, Object?> _taskProgress(DownloadTask task, int now) => {
+    'status': task.status.name,
+    'done': task.done,
+    'total': task.total,
+    'failed': task.failed,
+    'error': task.error,
+    'dir_path': task.dirPath,
+    'updated_at': now,
+  };
+
+  /// 旧版把有缺页的任务标成了已完成，恢复仍有失败数据的任务。
+  Future<void> recoverIncompleteTasks() async {
+    final db = await _db.database;
+    const incomplete = "status = 'done' AND (failed > 0 OR done < total)";
+    await db.transaction((txn) async {
+      await txn.execute('''
+        UPDATE bookshelf
+        SET downloaded = (
+          SELECT COUNT(DISTINCT chapter_index)
+          FROM download_task AS d
+          WHERE d.source = bookshelf.source AND d.album_id = bookshelf.album_id
+          AND d.status = 'done' AND d.failed = 0 AND d.done >= d.total
+        )
+        WHERE EXISTS (
+          SELECT 1 FROM download_task AS d
+          WHERE d.source = bookshelf.source AND d.album_id = bookshelf.album_id
+          AND $incomplete
+        )
+      ''');
+      await txn.rawUpdate('''
+        UPDATE download_task
+        SET status = 'failed', hidden = 0,
+            error = '缺少 ' || MAX(1, total - done + failed) || ' 张图片，可以重试补齐'
+        WHERE $incomplete
+      ''');
     });
   }
 
@@ -957,6 +1027,19 @@ class AppDao {
       orderBy: 'created_at DESC',
     );
     return rows.map(PdfPackageItem.fromRow).toList();
+  }
+
+  /// 旧版可能让多个章节组合指向同一个文件。内容无法确认时保留文件，
+  /// 清空所有冲突记录的路径，后续重新生成时再填上各自的路径。
+  Future<int> invalidateSharedPdfPaths() async {
+    final db = await _db.database;
+    return db.rawUpdate('''
+      UPDATE pdf_package SET file_path = ''
+      WHERE file_path IN (
+        SELECT file_path FROM pdf_package WHERE file_path != ''
+        GROUP BY file_path HAVING COUNT(*) > 1
+      )
+    ''');
   }
 
   Future<void> deletePdfPackage(int id) async {

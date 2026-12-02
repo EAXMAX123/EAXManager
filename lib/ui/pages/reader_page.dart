@@ -1,4 +1,9 @@
 /// 阅读器：纵向滚动 + 音量键翻页 + 点击放大 + 进度记忆 + 章节切换
+///
+/// 阅读方向支持三种模式（持久化到 shared_preferences）：
+///   - vertical：纵向连续滚动（默认，保持原有行为）
+///   - horizontalLeftToRight：横向翻页，从左往右
+///   - horizontalRightToLeft：横向翻页，从右往左
 library;
 
 import 'dart:async';
@@ -6,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../jm/jm_storage.dart';
@@ -16,6 +22,12 @@ import '../../services/reading_progress_writer.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
 import '../widgets/reading_strip.dart';
+
+/// 阅读方向（三种显式模式，不再依赖系统 locale）
+enum ReadingMode { vertical, horizontalLeftToRight, horizontalRightToLeft }
+
+/// shared_preferences 中保存阅读方向的键（独立于设置对象）
+const String kReadingModePrefKey = 'reader_reading_mode_v1';
 
 class ReaderPage extends StatefulWidget {
   const ReaderPage({
@@ -43,7 +55,11 @@ class ReaderPage extends StatefulWidget {
 }
 
 class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
-  final ScrollController _scroll = ScrollController();
+  final ScrollController _scroll = ScrollController(keepScrollOffset: false);
+
+  // 横向翻页控制器（仅在横向模式下创建，dispose 时按需释放）
+  PageController? _pageController;
+  ReadingMode _mode = ReadingMode.vertical;
 
   List<File> _files = const [];
   List<double> _ratios = const [];
@@ -77,13 +93,32 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _load();
+    _scroll.addListener(_onScroll);
+    _loadModeAndContent();
     PlatformService.onVolumeKey = _onVolumeKey;
     PlatformService.setVolumeKeyEnabled(
       AppServices.I.settings.value.volumeKeyPageTurn,
     );
-    _scroll.addListener(_onScroll);
   }
+
+  Future<void> _loadModeAndContent() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(kReadingModePrefKey);
+      if (!mounted) return;
+      _mode =
+          ReadingMode.values.where((m) => m.name == raw).firstOrNull ??
+          ReadingMode.vertical;
+    } on Exception catch (error) {
+      debugPrint('Reading mode load failed: $error');
+    }
+    if (!mounted) return;
+    await _load();
+  }
+
+  bool get _isHorizontal => _mode != ReadingMode.vertical;
+
+  bool get _isRtl => _mode == ReadingMode.horizontalRightToLeft;
 
   @override
   void dispose() {
@@ -95,7 +130,34 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     _saveThrottle?.cancel();
     _scroll.dispose();
+    _pageController?.dispose();
     super.dispose();
+  }
+
+  /// 切换阅读模式：保持当前页，重建控制器
+  Future<void> _changeMode(ReadingMode mode) async {
+    if (mode == _mode) return;
+    if (_loading || _files.isEmpty) return;
+    final oldController = _pageController;
+    setState(() {
+      _mode = mode;
+      _initialIndex = _currentIndex;
+      _targetIndex = _currentIndex;
+      _metricsWidth = 0;
+      _pageController = _isHorizontal
+          ? PageController(initialPage: _currentIndex, keepPage: false)
+          : null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => oldController?.dispose(),
+    );
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kReadingModePrefKey, mode.name);
+    } on Exception catch (error) {
+      debugPrint('Saving reading mode failed: $error');
+    }
   }
 
   @override
@@ -166,6 +228,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _heights = const [];
     _startOffsets = const [];
 
+    // 横向模式：用保存的页作为初始页重新创建控制器
+    if (_isHorizontal) {
+      _pageController?.dispose();
+      _pageController = PageController(
+        initialPage: _initialIndex,
+        keepPage: false,
+      );
+    }
+
     setState(() {
       _files = files;
       _ratios = ratios;
@@ -194,9 +265,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// 翻页：direction 为 +1 往下（下一页），-1 往上
   void _page(int direction) {
-    if (!mounted || !_scroll.hasClients || _files.isEmpty) return;
+    if (!mounted || _files.isEmpty) return;
     if (ModalRoute.of(context)?.isCurrent != true) return;
 
+    if (_isHorizontal) {
+      _pageHorizontal(direction);
+      return;
+    }
+
+    if (!_scroll.hasClients) return;
     if (_startOffsets.length != _files.length) {
       _ensureMetrics(MediaQuery.sizeOf(context).width);
     }
@@ -219,6 +296,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_pageAnimating && target == _targetIndex) return;
     _targetIndex = target;
     if (!_pageAnimating) unawaited(_animateToTargetPage());
+  }
+
+  /// 横向翻页：direction 为 +1 表示「下一页」（逻辑页 +1），-1 表示上一页
+  ///
+  /// RTL 模式下逻辑下一页在视觉左侧，由 PageView.reverse 处理，
+  /// 页码本身仍按逻辑顺序递增。
+  void _pageHorizontal(int direction) {
+    _pageHorizontalTo((_targetIndex + direction).clamp(0, _files.length - 1));
   }
 
   Future<void> _animateToTargetPage() async {
@@ -269,6 +354,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     final key = event.logicalKey;
 
+    if (_isHorizontal &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      _page((key == LogicalKeyboardKey.arrowRight) != _isRtl ? 1 : -1);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.pageDown ||
         key == LogicalKeyboardKey.space) {
@@ -280,13 +371,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.home) {
-      _targetIndex = 0;
-      if (_scroll.hasClients) _scrollTo(_scroll.position.minScrollExtent);
+      if (_isHorizontal) {
+        _pageHorizontalTo(0);
+      } else {
+        _targetIndex = 0;
+        if (_scroll.hasClients) _scrollTo(_scroll.position.minScrollExtent);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.end) {
-      if (_files.isNotEmpty) _targetIndex = _files.length - 1;
-      if (_scroll.hasClients) _scrollTo(_scroll.position.maxScrollExtent);
+      if (_isHorizontal) {
+        if (_files.isNotEmpty) _pageHorizontalTo(_files.length - 1);
+      } else {
+        if (_files.isNotEmpty) _targetIndex = _files.length - 1;
+        if (_scroll.hasClients) _scrollTo(_scroll.position.maxScrollExtent);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.f11) {
@@ -298,6 +397,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  void _pageHorizontalTo(int index) {
+    final controller = _pageController;
+    if (controller == null || !controller.hasClients) return;
+    final target = index.clamp(0, _files.length - 1);
+    _targetIndex = target;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(target);
+    } else {
+      unawaited(
+        controller.animateToPage(
+          target,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   bool get _desktop =>
@@ -337,7 +454,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   void _onScroll() {
-    if (!_scroll.hasClients || _switching) return;
+    if (_isHorizontal || !_scroll.hasClients || _switching) return;
     _syncCurrentFromOffset();
 
     // 节流保存进度
@@ -363,6 +480,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       }
     }
     if (_currentIndex != found) setState(() => _currentIndex = found);
+  }
+
+  /// 横向模式下的页码变化回调
+  void _onPageChanged(int index) {
+    if (_currentIndex == index) return;
+    setState(() {
+      _currentIndex = index;
+      _targetIndex = index;
+    });
+    _saveThrottle?.cancel();
+    _saveThrottle = Timer(const Duration(milliseconds: 600), _saveProgress);
   }
 
   /// 按屏幕宽度把高宽比换成像素高度，并算出每页的起始偏移
@@ -405,7 +533,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         opaque: false,
         barrierColor: Colors.black,
         pageBuilder: (_, _, _) =>
-            _ZoomViewer(files: _files, initialIndex: index),
+            _ZoomViewer(files: _files, initialIndex: index, reverse: _isRtl),
       ),
     );
   }
@@ -439,6 +567,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           albumTitle: widget.albumTitle,
           chapterIndex: target,
           chapterCount: widget.chapterCount,
+          onExit: widget.onExit,
         ),
       ),
     );
@@ -498,11 +627,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    _ensureMetrics(width);
     final decodeWidth = (width * MediaQuery.devicePixelRatioOf(context))
         .round()
         .clamp(360, 1440);
 
+    if (_isHorizontal) {
+      return _buildHorizontalContent(decodeWidth);
+    }
+
+    _ensureMetrics(width);
     return ReadingStrip(
       controller: _scroll,
       initialIndex: _initialIndex,
@@ -526,10 +659,35 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               cacheWidth: decodeWidth,
               filterQuality: FilterQuality.medium,
               errorBuilder: (_, _, _) => const Center(
-                child: Text(
-                  '图片损坏',
-                  style: TextStyle(color: Colors.white54),
-                ),
+                child: Text('图片损坏', style: TextStyle(color: Colors.white54)),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHorizontalContent(int decodeWidth) {
+    return PageView.builder(
+      key: ValueKey(_mode),
+      controller: _pageController!,
+      reverse: _isRtl != (Directionality.of(context) == TextDirection.rtl),
+      physics: const PageScrollPhysics(),
+      itemCount: _files.length,
+      onPageChanged: _onPageChanged,
+      itemBuilder: (context, index) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openZoom(index),
+          child: Center(
+            child: Image.file(
+              _files[index],
+              fit: BoxFit.contain,
+              cacheWidth: decodeWidth,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, _, _) => const Center(
+                child: Text('图片损坏', style: TextStyle(color: Colors.white54)),
               ),
             ),
           ),
@@ -575,6 +733,28 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               '第 ${widget.chapterIndex} 话  ${_currentIndex + 1}/${_files.length}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
+            PopupMenuButton<ReadingMode>(
+              tooltip: '阅读方向',
+              icon: const Icon(Icons.swap_horiz, color: Colors.white),
+              onSelected: (mode) => unawaited(_changeMode(mode)),
+              itemBuilder: (context) => [
+                CheckedPopupMenuItem<ReadingMode>(
+                  value: ReadingMode.vertical,
+                  checked: _mode == ReadingMode.vertical,
+                  child: const Text('纵向滚动'),
+                ),
+                CheckedPopupMenuItem<ReadingMode>(
+                  value: ReadingMode.horizontalLeftToRight,
+                  checked: _mode == ReadingMode.horizontalLeftToRight,
+                  child: const Text('横向（从左往右）'),
+                ),
+                CheckedPopupMenuItem<ReadingMode>(
+                  value: ReadingMode.horizontalRightToLeft,
+                  checked: _mode == ReadingMode.horizontalRightToLeft,
+                  child: const Text('横向（从右往左）'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -608,7 +788,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             ),
             TextButton.icon(
               onPressed: () {
-                if (_scroll.hasClients) {
+                if (_isHorizontal) {
+                  _pageHorizontalTo(0);
+                } else if (_scroll.hasClients) {
                   setState(() {
                     _initialIndex = 0;
                     _currentIndex = 0;
@@ -636,7 +818,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
 /// 单图放大查看：双指缩放 + 拖动
 class _ZoomViewer extends StatefulWidget {
-  const _ZoomViewer({required this.files, required this.initialIndex});
+  const _ZoomViewer({
+    required this.files,
+    required this.initialIndex,
+    required this.reverse,
+  });
+  final bool reverse;
 
   final List<File> files;
   final int initialIndex;
@@ -667,6 +854,8 @@ class _ZoomViewerState extends State<_ZoomViewer> {
       ),
       body: PageView.builder(
         controller: _controller,
+        reverse:
+            widget.reverse != (Directionality.of(context) == TextDirection.rtl),
         itemCount: widget.files.length,
         itemBuilder: (context, index) => InteractiveViewer(
           minScale: 1,

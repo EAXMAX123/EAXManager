@@ -23,6 +23,7 @@ class JmStorage {
     'pixiv': 'Pixiv',
     'r34': 'Rule34',
     'sankaku': 'SankakuBlack',
+    'hitomi': 'Hitomi',
   };
 
   /// 某个源的下载根目录

@@ -1,8 +1,6 @@
 /// 识图页：从相册选图，反查这是哪一本
 ///
-/// 两个识图站（SauceNAO / IQDB）都是第三方公共服务，图片会被上传过去，
-/// 页面上写清楚这一点，不做偷偷上传。设置也放在这一页，免得散到设置页里
-/// 找不着。
+/// 选图后自动查找来源并展示每条线路的结果。
 library;
 
 import 'dart:typed_data';
@@ -11,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/platform_service.dart';
-import '../../source/image_search/image_prep.dart';
 import '../../source/image_search/image_search_models.dart';
 import '../../state/app_services.dart';
 import 'keyword_search_page.dart';
@@ -31,7 +28,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
   String _pickedName = '';
 
   bool _busy = false;
-  bool _lensBusy = false;
+  bool _picking = false;
   String _stage = '';
   String? _fatal;
   ImageSearchReport? _report;
@@ -59,14 +56,15 @@ class _ImageSearchPageState extends State<ImageSearchPage>
   // ==================== 选图与识图 ====================
 
   Future<void> _pick() async {
+    if (_picking || _busy) return;
+    setState(() => _picking = true);
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        // 只挡一下超大的图，真正裁边缩放交给 ImagePrep，避免二次压缩
-        maxWidth: 3000,
-        maxHeight: 3000,
-      );
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
       if (file == null) return;
+      if (await file.length() > 32 * 1024 * 1024) {
+        if (mounted) setState(() => _fatal = '请选择小于 32 MB 的图片');
+        return;
+      }
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       setState(() {
@@ -75,13 +73,17 @@ class _ImageSearchPageState extends State<ImageSearchPage>
         _report = null;
         _fatal = null;
       });
+      await _run();
     } on Exception catch (e) {
       if (!mounted) return;
       setState(() => _fatal = '打不开相册：$e');
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
   Future<void> _run() async {
+    if (_busy) return;
     final bytes = _picked;
     if (bytes == null) {
       setState(() => _fatal = '先选一张图');
@@ -120,47 +122,12 @@ class _ImageSearchPageState extends State<ImageSearchPage>
     }
   }
 
-  /// 用 Google Lens 搜：上传交给软件做，结果页交给浏览器打开
-  ///
-  /// Lens 的结果页是纯 JS 的，Dart 解析不出来，所以这里不做解析，
-  /// 只把「手动在 Google 页面上选文件」这一步省掉。
-  Future<void> _runLens() async {
-    final bytes = _picked;
-    if (bytes == null) {
-      setState(() => _fatal = '先选一张图');
-      return;
-    }
-
-    setState(() {
-      _lensBusy = true;
-      _fatal = null;
-    });
-
-    try {
-      final prepared = ImagePrep.prepare(bytes);
-      if (prepared == null) {
-        setState(() {
-          _lensBusy = false;
-          _fatal = '这张图解不开';
-        });
-        return;
-      }
-
-      final url = await AppServices.I.imageSearch.lensUrl(prepared.bytes);
-      if (!mounted) return;
-      setState(() => _lensBusy = false);
-
-      final opened = await PlatformService.openUrl(url);
-      if (!opened && mounted) {
-        setState(() => _fatal = '打不开浏览器，结果地址是：$url');
-      }
-    } on Exception catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _lensBusy = false;
-        _fatal = 'Google Lens 用不了：$e';
-      });
-    }
+  static bool _isWebLink(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
   }
 
   void _openKeywordSearch(String keyword) {
@@ -247,7 +214,11 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                               color: theme.colorScheme.outline,
                             ),
                           )
-                        : Image.memory(_picked!, fit: BoxFit.cover),
+                        : Image.memory(
+                            _picked!,
+                            fit: BoxFit.cover,
+                            cacheWidth: 200,
+                          ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -261,7 +232,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _picked == null ? '封面图命中率最高，内页基本认不出' : _pickedName,
+                        _picked == null ? '选图后自动查询可用线路' : _pickedName,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -273,42 +244,33 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              '选图后会向 EH、SauceNAO、Google Lens 和已启用的 IQDB 查询，'
+              '需要时会上传图片，文字识别在本机运行，识到的标题候选可用于 EH 搜索。',
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: _busy ? null : _pick,
+                    onPressed: (_busy || _picking) ? null : _pick,
                     icon: const Icon(Icons.photo_library_outlined, size: 18),
-                    label: const Text('选图'),
+                    label: const Text('选图并查询'),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: (_picked == null || _busy) ? null : _run,
+                    onPressed: (_picked == null || _busy || _picking)
+                        ? null
+                        : _run,
                     icon: const Icon(Icons.search, size: 18),
-                    label: const Text('识图'),
+                    label: const Text('重新查'),
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: (_picked == null || _busy || _lensBusy)
-                    ? null
-                    : _runLens,
-                icon: _lensBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.travel_explore, size: 18),
-                label: const Text('用 Google Lens 搜（需梯子）'),
-              ),
             ),
           ],
         ),
@@ -361,7 +323,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
             ],
           ),
           Text(
-            '整图搜到的最高相似度低于这个数，就切上中下三段再搜一遍',
+            '整图匹配可信度不足时，长图会尝试局部区域',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),
@@ -392,8 +354,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '识图时图片会上传给 SauceNAO 和 IQDB 这两个第三方服务，'
-                  '不想上传就别点「识图」。',
+                  'IQDB 可单独关闭。Lens 的结果可从查询报告打开。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.outline,
                   ),
@@ -458,28 +419,78 @@ class _ImageSearchPageState extends State<ImageSearchPage>
       out.add(_messageCard(report.notice));
     }
 
-    if (report.matches.isEmpty) {
-      out.add(_attemptSummary(report));
-      return out;
+    if (report.recognizedText.isNotEmpty) {
+      out.add(
+        _linkSection('从图片读到的文字', [
+          for (final line in report.recognizedText)
+            ActionChip(
+              label: Text(_short(line)),
+              onPressed: () => _openKeywordSearch(line),
+            ),
+        ]),
+      );
     }
-
     out.add(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-        child: Text(
-          '找到 ${report.matches.length} 条（已按相似度排序）',
-          style: Theme.of(context).textTheme.titleSmall,
+      _linkSection('其他查询入口', [
+        if (_isWebLink(report.lensUrl))
+          TextButton(
+            onPressed: () => PlatformService.openUrl(report.lensUrl),
+            child: const Text('打开 Lens 结果'),
+          ),
+        TextButton(
+          onPressed: () => PlatformService.openUrl('https://echicode.com/'),
+          child: const Text('漫画内页反查'),
         ),
-      ),
+        TextButton(
+          onPressed: () => PlatformService.openUrl('https://ascii2d.net/'),
+          child: const Text('用 Ascii2D 搜'),
+        ),
+      ]),
     );
-
+    final byImage = <ImageMatch>[];
+    final galleries = <ImageMatch>[];
+    final byText = <ImageMatch>[];
     for (final match in report.matches) {
-      out.add(_matchCard(match));
+      if (match.index == '文字检索') {
+        byText.add(match);
+      } else if (match.engine == 'E-Hentai') {
+        galleries.add(match);
+      } else {
+        byImage.add(match);
+      }
+    }
+    for (final (title, items) in [
+      ('图像出处候选', byImage),
+      ('相关画廊', galleries),
+      ('文字检索候选', byText),
+    ]) {
+      if (items.isEmpty) continue;
+      out.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Text(
+            '$title ${items.length} 条',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+      );
+      out.addAll(items.map(_matchCard));
     }
 
     out.add(_attemptSummary(report));
     return out;
   }
+
+  Widget _linkSection(String title, List<Widget> actions) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleSmall),
+        Wrap(spacing: 8, runSpacing: 4, children: actions),
+      ],
+    ),
+  );
 
   Widget _attemptSummary(ImageSearchReport report) {
     if (report.attempts.isEmpty) return const SizedBox.shrink();
@@ -505,7 +516,10 @@ class _ImageSearchPageState extends State<ImageSearchPage>
 
   Widget _matchCard(ImageMatch match) {
     final theme = Theme.of(context);
-    final reliable = match.similarity >= _threshold;
+    final reliable =
+        match.exactMatch ||
+        (!match.unscored &&
+            match.similarity >= (match.engine == 'IQDB' ? 90 : _threshold));
     final keywords = match.keywords;
 
     return Card(
@@ -523,7 +537,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                   child: SizedBox(
                     width: 64,
                     height: 64,
-                    child: match.thumbnailUrl.isEmpty
+                    child: !_isWebLink(match.thumbnailUrl)
                         ? Container(
                             color: theme.colorScheme.surfaceContainerHighest,
                             child: Icon(
@@ -556,7 +570,13 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                         runSpacing: 4,
                         children: [
                           _chip(
-                            '${match.similarity.toStringAsFixed(1)}%',
+                            match.exactMatch
+                                ? '同图收录'
+                                : match.unscored
+                                ? match.index == '文字检索'
+                                      ? '文字候选'
+                                      : '相似图候选'
+                                : '${match.similarity.toStringAsFixed(1)}%',
                             reliable
                                 ? theme.colorScheme.primary
                                 : theme.colorScheme.outline,
@@ -606,11 +626,18 @@ class _ImageSearchPageState extends State<ImageSearchPage>
                     icon: const Icon(Icons.search, size: 18),
                     label: Text('用「${_short(keyword)}」搜'),
                   ),
-                if (match.sourceUrl.isNotEmpty)
+                if (_isWebLink(match.sourceUrl))
                   TextButton.icon(
                     onPressed: () => PlatformService.openUrl(match.sourceUrl),
                     icon: const Icon(Icons.open_in_new, size: 18),
                     label: const Text('打开来源页'),
+                  ),
+                if (_isWebLink(match.originalImageUrl))
+                  TextButton.icon(
+                    onPressed: () =>
+                        PlatformService.openUrl(match.originalImageUrl),
+                    icon: const Icon(Icons.image_outlined, size: 18),
+                    label: const Text('打开原图'),
                   ),
               ],
             ),
@@ -663,8 +690,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
           Icon(Icons.image_search, size: 48, color: theme.colorScheme.outline),
           const SizedBox(height: 12),
           Text(
-            '选一张图，软件会去 SauceNAO 和 IQDB 反查它出自哪一本，\n'
-            '认出作品名后可以直接拿去四个源里搜。',
+            '查询完成后可打开出处，也可以用作品名或作者继续搜索。',
             textAlign: TextAlign.center,
             style: TextStyle(color: theme.colorScheme.outline),
           ),

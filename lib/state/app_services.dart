@@ -30,6 +30,7 @@ import '../source/pica/pica_source.dart';
 import '../source/pixiv/pixiv_client.dart';
 import '../source/image_search/image_search_service.dart';
 import '../source/pixiv/pixiv_source.dart';
+import '../source/hitomi/hitomi_source.dart';
 import '../source/r34/r34_source.dart';
 import '../source/sankaku/sankaku_source.dart';
 import '../source/source_registry.dart';
@@ -63,6 +64,7 @@ class AppServices {
   late PicaSource pica;
   late EhSource eh;
   late PixivSource pixiv;
+  late HitomiSource hitomi;
   late R34Source r34;
   late SankakuSource sankaku;
   late SourceRegistry sources;
@@ -140,6 +142,7 @@ class AppServices {
       imageProxies: PixivConst.parseList(settings.value.pixivImageProxy),
       imageQuality: settings.value.pixivQuality,
     );
+    hitomi = HitomiSource(transport: _transportOf(settings.value));
     r34 = R34Source(
       transport: _transportOf(settings.value),
       apiKey: settings.value.rule34ApiKey,
@@ -149,6 +152,11 @@ class AppServices {
       transport: _transportOf(settings.value),
       sauceNaoKey: settings.value.imageSearchKey,
       enableIqdb: settings.value.imageSearchUseIqdb,
+      enableEh: true,
+      enableLens: true,
+      recognizeText: Platform.isAndroid
+          ? PlatformService.recognizeImageText
+          : null,
     );
     sources = SourceRegistry()
       ..register(JmSource(client))
@@ -156,7 +164,8 @@ class AppServices {
       ..register(eh)
       ..register(pixiv)
       ..register(r34)
-      ..register(sankaku);
+      ..register(sankaku)
+      ..register(hitomi);
 
     final (savedUser, savedAvs, savedPassword) = await AccountStore.load();
     account.value = savedUser;
@@ -202,14 +211,14 @@ class AppServices {
   ///
   /// 1 -> 2 是 v1.2.0 加了 Pixiv 源。以后再加源就把这个数字 +1，
   /// 老用户升级时会自动把新源勾上，不用自己去设置里找。
-  static const int _currentSourcesVersion = 3;
+  static const int _currentSourcesVersion = 4;
 
   Future<AppSettings> _loadSettings() async {
     final loaded = await SettingsStore.load();
     if (loaded.sourcesVersion >= _currentSourcesVersion) return loaded;
 
     final next = [...loaded.enabledSources];
-    for (final key in JmStorage.sourceFolders.keys) {
+    for (final key in [if (loaded.sourcesVersion < 2) 'pixiv', if (loaded.sourcesVersion < 3) ...['r34', 'sankaku'], 'hitomi']) {
       if (!next.contains(key)) next.add(key);
     }
     final migrated = loaded.copyWith(
@@ -285,6 +294,7 @@ class AppServices {
     r34.updateTransport(transport);
     r34.configure(apiKey: s.rule34ApiKey);
     sankaku.updateTransport(transport);
+    hitomi.updateTransport(transport);
 
     imageSearch.transport = transport;
     imageSearch.configure(
@@ -457,15 +467,22 @@ class AppServices {
 
     for (final item in library.value) {
       final local = (await LocalLibrary.chapters(item.sid)).toSet();
+      final incomplete = downloads.tasks
+          .where(
+            (task) =>
+                task.sid == item.sid && task.status != DownloadStatus.done,
+          )
+          .map((task) => task.chapterIndex)
+          .toSet();
+      final completedCount = local.difference(incomplete).length;
 
-      if (local.isEmpty) {
+      if (completedCount == 0) {
         if (item.downloaded > 0) {
           await dao.updateDownloaded(item.sid, 0);
           cleared++;
         }
-      } else if (local.length != item.downloaded) {
-        // 数量对不上就按磁盘上的真实情况写回去
-        await dao.updateDownloaded(item.sid, local.length);
+      } else if (completedCount != item.downloaded) {
+        await dao.updateDownloaded(item.sid, completedCount);
       }
 
       // 章节记录也一起对齐：指着已经不在的目录的记录删掉，
@@ -530,7 +547,7 @@ class AppServices {
       // 书架进度条也才对得上
       for (final entry in chapters.entries) {
         final images = await JmStorage.countImages(entry.value);
-        await dao.upsertTask(
+        await dao.addScannedTaskIfMissing(
           DownloadTask(
             id: 0,
             source: source,
@@ -618,6 +635,7 @@ class AppServices {
       'pixiv': s.pixivDir,
       'r34': s.r34Dir,
       'sankaku': s.sankakuDir,
+      'hitomi': s.hitomiDir,
     };
 
     final roots = <String, String>{};

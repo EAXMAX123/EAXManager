@@ -1,8 +1,11 @@
 /// 发现页：多源搜索、排行榜、分类推荐
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../data/search_history_store.dart';
 import '../../jm/jm_constants.dart';
 import '../../jm/jm_exception.dart';
 import '../../source/comic_source.dart';
@@ -34,6 +37,13 @@ class _HomePageState extends State<HomePage>
   SearchMode _lastMode = SearchMode.parse('site');
   List<ComicSource> _lastSources = [];
 
+  final _historyStore = SearchHistoryStore();
+  final _searchFocus = FocusNode();
+  List<String> _history = const [];
+  int _historyRevision = 0;
+
+  bool get _showHistory => _history.isNotEmpty && _searchFocus.hasFocus;
+
   // 排行参数：源 / 时间 / 分类三行，后两行的内容跟着选中的源变
   String _rankSource = 'jm';
   String _rankTime = '';
@@ -43,14 +53,51 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     _tabs.addListener(_onTabChanged);
+    _searchFocus.addListener(_onSearchFocusChanged);
+    unawaited(_updateHistory(_historyStore.read));
+  }
+
+  void _onSearchFocusChanged() {
+    if (mounted && _history.isNotEmpty) setState(() {});
+  }
+
+  Future<void> _updateHistory(Future<List<String>> Function() load) async {
+    final revision = ++_historyRevision;
+    try {
+      final history = await load();
+      if (!mounted || revision != _historyRevision) return;
+      setState(() => _history = history);
+    } on Exception {
+      // 历史记录保存失败时，搜索仍可以正常进行。
+    }
+  }
+
+  void _submitSearch() {
+    final query = _searchController.text.trim();
+    if (query.isNotEmpty) {
+      unawaited(_updateHistory(() => _historyStore.add(query)));
+    }
+    _searchFocus.unfocus();
+    unawaited(_doSearch());
+  }
+
+  void _repeatSearch(String query) {
+    _searchController.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    _submitSearch();
   }
 
   void _onTabChanged() {
+    if (_tabs.index != 0) _searchFocus.unfocus();
     if (_tabs.index == 1 && !_rankFeed.initialized) _loadRank();
   }
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocusChanged);
+    _searchFocus.dispose();
     _tabs.dispose();
     _searchController.dispose();
     super.dispose();
@@ -107,29 +154,96 @@ class _HomePageState extends State<HomePage>
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
           child: TextField(
             controller: _searchController,
+            focusNode: _searchFocus,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _doSearch(),
+            onSubmitted: (_) => _submitSearch(),
+            onTapOutside: (_) => _searchFocus.unfocus(),
             decoration: InputDecoration(
               hintText: '搜索本子 / 作者 / 标签',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.arrow_forward),
-                onPressed: () => _doSearch(),
+                onPressed: _submitSearch,
               ),
             ),
           ),
         ),
-        _modeChips(),
-        _sourceChips(),
         Expanded(
-          child: _buildList(
-            feed: _searchFeed,
-            tab: 0,
-            onRefresh: () => _doSearch(),
-            onLoadMore: () => _doSearch(page: _searchFeed.page + 1),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Listener(
+              behavior: HitTestBehavior.opaque,
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      _modeChips(),
+                      _sourceChips(),
+                      Expanded(
+                        child: _buildList(
+                          feed: _searchFeed,
+                          tab: 0,
+                          onRefresh: () => _doSearch(),
+                          onLoadMore: () =>
+                              _doSearch(page: _searchFeed.page + 1),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_showHistory)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      top: 0,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: constraints.maxHeight,
+                        ),
+                        child: _buildHistoryList(),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildHistoryList() {
+    return TextFieldTapRegion(
+      child: Material(
+        elevation: 4,
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: ListView(
+          key: const ValueKey('search-history'),
+          primary: false,
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          children: [
+            for (final query in _history)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.history),
+                title: Text(
+                  query,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  tooltip: '删除搜索记录',
+                  onPressed: () => unawaited(
+                    _updateHistory(() => _historyStore.remove(query)),
+                  ),
+                ),
+                onTap: () => _repeatSearch(query),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -147,7 +261,10 @@ class _HomePageState extends State<HomePage>
                 child: ChoiceChip(
                   label: Text(e.value),
                   selected: _mode == e.key,
-                  onSelected: (_) => setState(() => _mode = e.key),
+                  onSelected: (_) {
+                    _searchFocus.unfocus();
+                    setState(() => _mode = e.key);
+                  },
                 ),
               ),
             )
@@ -184,6 +301,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _toggleSource(String key, bool on) async {
+    _searchFocus.unfocus();
     final next = [...AppServices.I.settings.value.enabledSources];
     if (on) {
       if (!next.contains(key)) next.add(key);

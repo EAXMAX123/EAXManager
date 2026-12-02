@@ -87,16 +87,20 @@ class IqdbClient {
     }
 
     final body = resp.data ?? '';
+    final status = resp.statusCode ?? 0;
+    if (status != 200) throw SourceException('IQDB 返回 HTTP $status');
     if (body.trim().isEmpty) {
-      throw SourceException('IQDB 没有返回内容（HTTP ${resp.statusCode ?? 0}）');
+      throw const SourceException('IQDB 没有返回内容');
     }
-    if (body.contains('No relevant matches') ||
-        body.contains('could not find') ||
-        body.contains('No matches found')) {
+    final matches = parseResults(body);
+    if (matches.isNotEmpty) return matches;
+    final lower = body.toLowerCase();
+    if (lower.contains('no relevant matches') ||
+        lower.contains('no matches found') ||
+        (lower.contains('your image') && lower.contains('could not find'))) {
       return const [];
     }
-
-    return parseResults(body);
+    throw const SourceException('IQDB 没有返回可识别的结果页，可能需要浏览器验证');
   }
 
   /// 解析结果页

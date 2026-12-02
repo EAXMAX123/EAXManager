@@ -10,6 +10,7 @@ const Map<String, String> sourceNames = {
   'pixiv': 'Pixiv',
   'r34': 'Rule34',
   'sankaku': 'SankakuBlack',
+  'hitomi': 'Hitomi',
 };
 
 String sourceName(String key) => sourceNames[key] ?? key;

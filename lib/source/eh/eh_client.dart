@@ -17,7 +17,7 @@ import 'package:html/parser.dart' as html_parser;
 import '../../net/net_error.dart';
 import '../../net/net_transport.dart';
 import '../comic_source.dart';
-import 'eh_account.dart';
+import 'eh_account_model.dart';
 
 /// 搜索结果一页多少条（EH 固定 25 条）
 const int _ehPageSize = 25;
@@ -91,14 +91,15 @@ class EhClient {
 
   // ==================== 基础请求 ====================
 
-  Future<String> _getHtml(String url) async {
+  Future<String> _getHtml(String url, {bool sendCookies = true}) async {
     final Response<String> response;
     try {
       response = await dio.get<String>(
         url,
         options: Options(
           headers: {
-            if (account.cookieHeader.isNotEmpty) 'cookie': account.cookieHeader,
+            if (sendCookies && account.cookieHeader.isNotEmpty)
+              'cookie': account.cookieHeader,
           },
         ),
       );
@@ -129,6 +130,7 @@ class EhClient {
     if (status >= 500) {
       throw SourceException('EH 服务器出错（$status），稍后再试');
     }
+    if (status >= 400) throw SourceException('EH 返回了 HTTP $status');
     if (body.trim().isEmpty) {
       throw const SourceException('EH 返回了空页面，可能是网络被拦截了');
     }
@@ -144,6 +146,49 @@ class EhClient {
   }
 
   // ==================== 搜索 ====================
+
+  Future<List<ComicItem>> findByImageHash(String sha1) async {
+    final uri = Uri.https('e-hentai.org', '/', {'f_shash': sha1});
+    return _fileMatches(await _getHtml(uri.toString(), sendCookies: false));
+  }
+
+  /// 公开文件搜索。客户端无需登录，也不携带画廊账号的 Cookie。
+  Future<List<ComicItem>> findBySimilarImage(List<int> jpeg) async {
+    final response = await dio.post<String>(
+      'https://upld.e-hentai.org/image_lookup.php',
+      options: Options(followRedirects: false),
+      data: FormData.fromMap({
+        'sfile': MultipartFile.fromBytes(
+          jpeg,
+          filename: 'image.jpg',
+          contentType: DioMediaType('image', 'jpeg'),
+        ),
+        'f_sfile': 'File Search',
+        'fs_similar': 'on',
+      }),
+    );
+    final status = response.statusCode;
+    if (status == 200) return _fileMatches(response.data ?? '');
+    if (status == 302 || status == 303) {
+      final redirect = response.realUri.resolve(
+        response.headers.value('location') ?? '',
+      );
+      if (redirect.scheme == 'https' && redirect.host == 'e-hentai.org') {
+        return _fileMatches(
+          await _getHtml(redirect.toString(), sendCookies: false),
+        );
+      }
+    }
+    throw SourceException('EH 文件搜索返回 HTTP $status');
+  }
+
+  List<ComicItem> _fileMatches(String body) {
+    final items = EhParser.parseSearchItems(body, coverHeaders: const {});
+    if (items.isEmpty && !body.toLowerCase().contains('no hits found')) {
+      throw const SourceException('EH 文件搜索未返回可识别的结果页');
+    }
+    return items;
+  }
 
   Future<ComicSearchPage> search(String keyword, {int page = 1}) async {
     final query = Uri.encodeQueryComponent(keyword.trim());

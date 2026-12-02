@@ -124,10 +124,6 @@ class JmSource implements ComicSource {
       );
     }
 
-    if (photo.images.isEmpty) {
-      throw const SourceException('这一章没取到图片，可能是本子已下架');
-    }
-
     return ChapterPlan(
       images: [for (var i = 0; i < photo.images.length; i++) build(i)],
       scrambleId: scrambleId,

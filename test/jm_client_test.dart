@@ -1,13 +1,105 @@
 // 线路列表解析与异常翻译的单元测试
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_reader/jm/jm_client.dart';
+import 'package:jm_reader/jm/jm_constants.dart';
+import 'package:jm_reader/jm/jm_crypto.dart';
 import 'package:jm_reader/jm/jm_exception.dart';
 import 'package:jm_reader/net/net_error.dart';
+import 'package:jm_reader/source/comic_source.dart';
+import 'package:jm_reader/source/jm_source.dart';
+import 'package:pointycastle/export.dart';
 
 void main() {
+  group('JM chapter image list', () {
+    test(
+      'retries the chapter on the next line before building the plan',
+      () async {
+        final requests = <String>[];
+        final client = _chapterClient(requests, {
+          'empty.test': {'id': 123456, 'name': 'QA chapter', 'images': []},
+          'working.test': {
+            'id': 123456,
+            'name': 'QA chapter',
+            'images': ['00001.webp', '00002.webp'],
+          },
+        });
+        addTearDown(() => client.dio.close(force: true));
+
+        const chapter = ComicChapter(
+          id: '123456',
+          title: 'QA',
+          index: 1,
+          order: 1,
+        );
+        const detail = ComicDetail(
+          sid: SourceId('jm', '123456'),
+          title: 'QA',
+          chapters: [chapter],
+        );
+        final plan = await JmSource(client).chapterPlan(detail, chapter);
+
+        expect(plan.images.map((page) => page.fileName), [
+          '00001.webp',
+          '00002.webp',
+        ]);
+        expect(plan.scrambleId, '221000');
+        expect(requests, [
+          'empty.test/chapter',
+          'working.test/chapter',
+          'working.test/chapter_view_template',
+        ]);
+      },
+    );
+
+    test('reports when neither tried line provides the image list', () async {
+      final requests = <String>[];
+      final client = _chapterClient(requests, {
+        'empty.test': {'id': 123456, 'name': 'QA chapter', 'images': []},
+        'working.test': {'id': 123456, 'name': 'QA chapter'},
+      });
+      addTearDown(() => client.dio.close(force: true));
+
+      await expectLater(
+        client.photoDetail('123456'),
+        throwsA(
+          isA<JmException>()
+              .having((error) => error.kind, 'kind', JmErrorKind.network)
+              .having(
+                (error) => error.friendlyMessage,
+                'message',
+                contains('未返回本章的图片清单'),
+              ),
+        ),
+      );
+      expect(requests, ['empty.test/chapter', 'working.test/chapter']);
+    });
+
+    test('an explicitly missing chapter keeps the not-found result', () async {
+      final requests = <String>[];
+      final client = _chapterClient(requests, {
+        'empty.test': {'id': 123456},
+      });
+      addTearDown(() => client.dio.close(force: true));
+
+      await expectLater(
+        client.photoDetail('123456'),
+        throwsA(
+          isA<JmException>().having(
+            (error) => error.kind,
+            'kind',
+            JmErrorKind.notFound,
+          ),
+        ),
+      );
+      expect(requests, ['empty.test/chapter']);
+    });
+  });
+
   group('parseDomainServerPayload', () {
     test('解析官方新格式（对象 + jm3_Server 带线路名）', () {
       final names = <String, String>{};
@@ -119,4 +211,60 @@ void main() {
       expect(client.probeFailureMessage(null, 0), isNot(contains('0 条')));
     });
   });
+}
+
+JmClient _chapterClient(
+  List<String> requests,
+  Map<String, Map<String, Object?>> chaptersByLine,
+) {
+  final client = JmClient(
+    customApiDomains: ['empty.test', 'working.test'],
+    retryTimes: 1,
+  );
+  client.dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (request, handler) {
+        final uri = request.uri;
+        String data;
+        switch (uri.path) {
+          case '/chapter':
+            requests.add(uri.host + uri.path);
+            data = _chapterResponse(request, chaptersByLine[uri.host]!);
+          case '/chapter_view_template':
+            requests.add(uri.host + uri.path);
+            data = '<script>var scramble_id = 221000;</script>';
+          case '/search':
+            data = _chapterResponse(request, {'content': []});
+          default:
+            data = '';
+        }
+        handler.resolve(
+          Response<String>(
+            requestOptions: request,
+            statusCode: 200,
+            data: data,
+          ),
+        );
+      },
+    ),
+  );
+  return client;
+}
+
+String _chapterResponse(RequestOptions request, Map<String, Object?> fields) {
+  final timestamp = (request.headers['tokenparam'] as String).split(',').first;
+  final key = Uint8List.fromList(
+    utf8.encode(JmCrypto.md5Hex(timestamp + JmMagic.appDataSecret)),
+  );
+  final content = utf8.encode(jsonEncode(fields));
+  final padding = 16 - content.length % 16;
+  final input = Uint8List(content.length + padding)
+    ..setAll(0, content)
+    ..fillRange(content.length, content.length + padding, padding);
+  final cipher = ECBBlockCipher(AESEngine())..init(true, KeyParameter(key));
+  final encoded = Uint8List(input.length);
+  for (var offset = 0; offset < input.length; offset += cipher.blockSize) {
+    cipher.processBlock(input, offset, encoded, offset);
+  }
+  return jsonEncode({'code': 200, 'data': base64Encode(encoded)});
 }

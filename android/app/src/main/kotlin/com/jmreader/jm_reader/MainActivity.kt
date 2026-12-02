@@ -2,6 +2,7 @@ package com.jmreader.jm_reader
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
@@ -13,7 +14,14 @@ import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import androidx.core.content.FileProvider
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
@@ -105,6 +113,15 @@ class MainActivity : FlutterActivity() {
                         val ok = protectPdf(input, output, password)
                         runOnUiThread { result.success(ok) }
                     }.start()
+                }
+
+                "recognizeImageText" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.success(emptyList<String>())
+                    } else {
+                        recognizeImageText(bytes, result)
+                    }
                 }
 
                 else -> result.notImplemented()
@@ -263,7 +280,10 @@ class MainActivity : FlutterActivity() {
         var document: PDDocument? = null
         return try {
             PDFBoxResourceLoader.init(applicationContext)
-            document = PDDocument.load(File(input))
+            document = PDDocument.load(
+                File(input),
+                MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir),
+            )
             val permission = AccessPermission()
             val policy = StandardProtectionPolicy(password, password, permission)
             policy.encryptionKeyLength = 256
@@ -280,6 +300,51 @@ class MainActivity : FlutterActivity() {
                 // 关闭失败不影响已经写出的文件
             }
         }
+    }
+
+    /** 两套文字模型仅在本机处理缩放后的图片。 */
+    private fun recognizeImageText(bytes: ByteArray, result: MethodChannel.Result) {
+        Thread {
+            val recognizers = mutableListOf<TextRecognizer>()
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IllegalArgumentException("无法解码图片")
+                try {
+                    val image = InputImage.fromBitmap(bitmap, 0)
+                    recognizers += TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+                    recognizers += TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+                    val tasks = recognizers.map { it.process(image) }
+                    Tasks.await(Tasks.whenAllComplete(tasks))
+                    tasks.forEachIndexed { index, task ->
+                        if (!task.isSuccessful) {
+                            val script = if (index == 0) "Japanese" else "Chinese"
+                            Log.w("EaxImageOcr", "$script text recognition failed", task.exception)
+                        }
+                    }
+                    if (tasks.none { it.isSuccessful }) {
+                        throw IllegalStateException("文字识别没有返回结果", tasks.firstOrNull()?.exception)
+                    }
+                    val lines = tasks.filter { it.isSuccessful }
+                        .flatMap { it.result.textBlocks }
+                        .flatMap { it.lines }
+                        .map { it.text.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .take(MAX_OCR_LINES)
+                    runOnUiThread { result.success(lines) }
+                } finally {
+                    bitmap.recycle()
+                }
+            } catch (e: Exception) {
+                Log.w("EaxImageOcr", "On-device text recognition failed", e)
+                runOnUiThread { result.error("ocr_failed", "本机文字识别失败", null) }
+            } finally {
+                recognizers.forEach { it.close() }
+            }
+        }.start()
     }
 
     /** 是否已拿到公共目录的写权限 */
@@ -336,5 +401,7 @@ class MainActivity : FlutterActivity() {
         /** 与 Dart 侧 JmStorage.nomediaFileName 保持一致 */
         private const val NOMEDIA_FILE = ".nomedia"
 
+        /** 封面 OCR 最多返回多少行 */
+        private const val MAX_OCR_LINES = 24
     }
 }

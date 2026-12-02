@@ -6,8 +6,11 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:jm_reader/net/net_transport.dart';
+import 'package:jm_reader/source/eh/eh_client.dart';
 import 'package:jm_reader/source/image_search/image_prep.dart';
 import 'package:jm_reader/source/image_search/image_search_models.dart';
 import 'package:jm_reader/source/image_search/google_lens_client.dart';
@@ -97,6 +100,104 @@ img.Image _framed({
 }
 
 void main() {
+  test('长截图从原分辨率选区域，所得区域可以上传', () {
+    final image = img.Image(width: 360, height: 3000);
+    final queries = ImagePrep.queryImages(img.encodeJpg(image))!;
+    expect(queries.length, inInclusiveRange(1, 3));
+    expect(queries.first.label, '中段');
+    final prepared = img.decodeJpg(queries.first.bytes)!;
+    expect(prepared.width, greaterThanOrEqualTo(ImagePrep.minSide));
+  });
+
+  test('带 key 的 SauceNAO 结果区分来源、预览和原图', () {
+    final entry = SauceNaoClient.parseApiResults('''
+      {"header":{"status":0},"results":[{"header":{"similarity":"94.2",
+      "index_name":"Pixiv","thumbnail":"https://example.org/thumbnail.jpg"},
+      "data":{"title":"作品名","member_name":"作者名",
+      "ext_urls":["https://www.pixiv.net/artworks/123"],
+      "image_url":"https://example.org/original.png"}}]}
+    ''').single;
+    expect(entry.title, '作品名');
+    expect(entry.author, '作者名');
+    expect(entry.sourceUrl, 'https://www.pixiv.net/artworks/123');
+    expect(entry.thumbnailUrl, 'https://example.org/thumbnail.jpg');
+    expect(entry.originalImageUrl, 'https://example.org/original.png');
+    expect(
+      () => SauceNaoClient.parseApiResults('', statusCode: 429),
+      throwsA(isA<ImageSearchThrottled>()),
+    );
+  });
+
+  test('EH 原图指纹使用公开哈希查询，保留画廊标题', () async {
+    final client = EhClient();
+    client.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          expect(options.uri.host, 'e-hentai.org');
+          expect(options.uri.queryParameters['f_shash'], 'fixture');
+          expect(options.headers.containsKey('cookie'), isFalse);
+          handler.resolve(
+            Response<String>(
+              requestOptions: options,
+              statusCode: 200,
+              data: '<table class="itg"><tr><td><a href="https://e-hentai.org/g/1234/abcdef/">作品 A</a></td></tr></table>',
+            ),
+          );
+        },
+      ),
+    );
+    final items = await client.findByImageHash('fixture');
+    expect(items.single.title, '作品 A');
+    expect(items.single.sid.id, '1234-abcdef');
+  });
+
+  test('单个线路失败时仍返回 Lens 和本机 OCR 结果', () async {
+    final service = ImageSearchService(
+      transport: const NetTransport(),
+      enableSauceNao: false,
+      enableLens: true,
+      recognizeText: (_) async => ['封面标题', '封面标题'],
+    );
+    service.iqdb.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          handler.resolve(
+            Response<String>(
+              requestOptions: options,
+              statusCode: 503,
+              data: '<html>maintenance</html>',
+            ),
+          );
+        },
+      ),
+    );
+    service.lens.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          handler.resolve(
+            Response<String>(
+              requestOptions: options,
+              statusCode: 303,
+              data: '',
+              headers: Headers.fromMap({
+                'location': ['https://www.google.com/search?vsrid=test'],
+              }),
+            ),
+          );
+        },
+      ),
+    );
+    final report = await service.search(
+      img.encodeJpg(img.Image(width: 300, height: 450)),
+    );
+    expect(report.recognizedText, ['封面标题']);
+    expect(report.lensUrl, contains('vsrid=test'));
+    expect(
+      report.attempts.singleWhere((e) => e.engine == 'IQDB').error,
+      contains('503'),
+    );
+  });
+
   group('ImagePrep.autocrop', () {
     test('裁掉四周的纯色边框', () {
       final source = _framed(size: 400, inset: 40);
@@ -376,6 +477,7 @@ void main() {
 
       expect(merged.length, 1);
       expect(merged.first.similarity, 96);
+      expect(merged.first.title, 'genshin impact');
     });
 
     test('没有来源链接时按站和图库区分，不会全挤成一条', () {

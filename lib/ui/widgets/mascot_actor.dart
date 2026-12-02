@@ -95,11 +95,12 @@ class _MascotActorState extends State<MascotActor>
                       math.sin(_replay.value * math.pi)
                 : 0.0;
             final action = (_pose.value * (1 - replayDip)).clamp(0.0, 1.0);
+            final singlePoseOpacity = 0.82 + 0.18 * (action * 2 - 1).abs();
             final idleOpacity = separatePoses
-                ? (1 - action * 2).clamp(0.0, 1.0)
+                ? (action < 0.5 ? singlePoseOpacity : 0.0)
                 : 1 - action;
             final activeOpacity = separatePoses
-                ? (action * 2 - 1).clamp(0.0, 1.0)
+                ? (action >= 0.5 ? singlePoseOpacity : 0.0)
                 : action;
             return Stack(
               fit: StackFit.expand,
