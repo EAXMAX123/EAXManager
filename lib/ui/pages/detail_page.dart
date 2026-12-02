@@ -503,7 +503,13 @@ class _DetailPageState extends State<DetailPage> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.picture_as_pdf_outlined),
-                      label: Text(_sharing ? '生成中' : '分享 PDF'),
+                      label: Text(
+                        _sharing
+                            ? '生成中'
+                            : PlatformService.isDesktop
+                            ? '导出 PDF'
+                            : '分享 PDF',
+                      ),
                     ),
                   ),
                 ],
@@ -523,7 +529,9 @@ class _DetailPageState extends State<DetailPage> {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      _allLocalPacked
+                      PlatformService.isDesktop
+                          ? '本地已打包 ${_pdfPackages.length} 份 PDF，可在书架查看'
+                          : _allLocalPacked
                           ? '本地已打包！点击分享可直接发送，不会重新生成'
                           : '本地已打包 ${_pdfPackages.length} 份，点分享可选择直接发送',
                       style: const TextStyle(
@@ -569,6 +577,12 @@ class _DetailPageState extends State<DetailPage> {
     if (selected == null || selected.isEmpty || !mounted) return;
 
     final settings = AppServices.I.settings.value;
+    if (PlatformService.isDesktop && settings.sharePdfWithPassword) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('此平台暂不支持加密 PDF。导出普通 PDF 前请在设置中关闭密码。')),
+      );
+      return;
+    }
     var password = settings.sharePdfPassword.trim();
     if (settings.sharePdfWithPassword && password.isEmpty) {
       final typed = await _askSharePassword();
@@ -636,7 +650,9 @@ class _DetailPageState extends State<DetailPage> {
         SnackBar(
           content: Text(
             shared
-                ? 'PDF 已生成（${result.pageCount} 页），请在分享面板里选择 QQ、微信等'
+                ? PlatformService.isDesktop
+                      ? '已生成并打开 PDF（${result.pageCount} 页）'
+                      : 'PDF 已生成（${result.pageCount} 页），请在分享面板里选择 QQ、微信等'
                 : 'PDF 已生成（${result.pageCount} 页）：${result.path}',
           ),
         ),
@@ -681,7 +697,9 @@ class _DetailPageState extends State<DetailPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '选择要分享的章节',
+                                PlatformService.isDesktop
+                                    ? '选择要导出的章节'
+                                    : '选择要分享的章节',
                                 style: Theme.of(ctx).textTheme.titleMedium,
                               ),
                               const SizedBox(height: 2),
@@ -743,7 +761,7 @@ class _DetailPageState extends State<DetailPage> {
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          '这组章节本地已打包，点下面会直接分享，不会重新生成',
+                          '这组章节已有 PDF，可直接使用',
                           style: TextStyle(
                             fontSize: 12,
                             color: Color(0xFF2E7D32),
@@ -763,7 +781,7 @@ class _DetailPageState extends State<DetailPage> {
                           selected.isEmpty
                               ? '请选择章节'
                               : packedSelection
-                              ? '分享已打包 PDF（已选 ${selected.length} 话）'
+                              ? '使用已打包 PDF（已选 ${selected.length} 话）'
                               : '生成 PDF（已选 ${selected.length} 话）',
                         ),
                       ),

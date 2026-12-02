@@ -4,6 +4,8 @@
 /// 不需要改动每张卡片的显示逻辑。
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 class ResponsiveAlbumList extends StatelessWidget {
@@ -37,22 +39,62 @@ class ResponsiveAlbumList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trailing = trailerBuilder;
     final width = MediaQuery.sizeOf(context).width;
+    if (!Platform.isWindows && width < 900) return _list();
 
-    if (width < 900) {
-      return ListView.builder(
-        key: storageKey,
-        padding: padding,
-        physics: physics,
-        itemCount: itemCount + (trailing == null ? 0 : 1),
-        itemBuilder: (context, index) {
-          if (index >= itemCount) return trailing!(context);
-          return itemBuilder(context, index);
+    if (Platform.isWindows) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          const spacing = 8.0;
+          final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+            1.0,
+            double.infinity,
+          );
+          final inset = padding.resolve(Directionality.of(context)).horizontal;
+          final available =
+              (constraints.hasBoundedWidth ? constraints.maxWidth : width) -
+              inset;
+          final columns = ((available + spacing) / (360 * scale + spacing))
+              .floor()
+              .clamp(1, 4);
+          if (columns == 1) return _list();
+          return _grid(
+            context,
+            SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisExtent: (_tileHeight + 18) * scale,
+              crossAxisSpacing: spacing,
+              mainAxisSpacing: spacing,
+            ),
+          );
         },
       );
     }
+    return _grid(
+      context,
+      const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: _maxTileWidth,
+        mainAxisExtent: _tileHeight,
+      ),
+    );
+  }
 
+  Widget _list() {
+    final trailing = trailerBuilder;
+    return ListView.builder(
+      key: storageKey,
+      padding: padding,
+      physics: physics,
+      itemCount: itemCount + (trailing == null ? 0 : 1),
+      itemBuilder: (context, index) {
+        if (index >= itemCount) return trailing!(context);
+        return itemBuilder(context, index);
+      },
+    );
+  }
+
+  Widget _grid(BuildContext context, SliverGridDelegate delegate) {
+    final trailing = trailerBuilder;
     return CustomScrollView(
       key: storageKey,
       physics: physics,
@@ -60,10 +102,7 @@ class ResponsiveAlbumList extends StatelessWidget {
         SliverPadding(
           padding: padding,
           sliver: SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: _maxTileWidth,
-              mainAxisExtent: _tileHeight,
-            ),
+            gridDelegate: delegate,
             itemCount: itemCount,
             itemBuilder: itemBuilder,
           ),

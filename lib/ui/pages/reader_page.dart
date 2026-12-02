@@ -102,6 +102,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadModeAndContent() async {
+    if (Platform.isWindows) {
+      await _load();
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(kReadingModePrefKey);
@@ -733,28 +737,29 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               '第 ${widget.chapterIndex} 话  ${_currentIndex + 1}/${_files.length}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
-            PopupMenuButton<ReadingMode>(
-              tooltip: '阅读方向',
-              icon: const Icon(Icons.swap_horiz, color: Colors.white),
-              onSelected: (mode) => unawaited(_changeMode(mode)),
-              itemBuilder: (context) => [
-                CheckedPopupMenuItem<ReadingMode>(
-                  value: ReadingMode.vertical,
-                  checked: _mode == ReadingMode.vertical,
-                  child: const Text('纵向滚动'),
-                ),
-                CheckedPopupMenuItem<ReadingMode>(
-                  value: ReadingMode.horizontalLeftToRight,
-                  checked: _mode == ReadingMode.horizontalLeftToRight,
-                  child: const Text('横向（从左往右）'),
-                ),
-                CheckedPopupMenuItem<ReadingMode>(
-                  value: ReadingMode.horizontalRightToLeft,
-                  checked: _mode == ReadingMode.horizontalRightToLeft,
-                  child: const Text('横向（从右往左）'),
-                ),
-              ],
-            ),
+            if (!Platform.isWindows)
+              PopupMenuButton<ReadingMode>(
+                tooltip: '阅读方向',
+                icon: const Icon(Icons.swap_horiz, color: Colors.white),
+                onSelected: (mode) => unawaited(_changeMode(mode)),
+                itemBuilder: (context) => [
+                  CheckedPopupMenuItem<ReadingMode>(
+                    value: ReadingMode.vertical,
+                    checked: _mode == ReadingMode.vertical,
+                    child: const Text('纵向滚动'),
+                  ),
+                  CheckedPopupMenuItem<ReadingMode>(
+                    value: ReadingMode.horizontalLeftToRight,
+                    checked: _mode == ReadingMode.horizontalLeftToRight,
+                    child: const Text('横向（从左往右）'),
+                  ),
+                  CheckedPopupMenuItem<ReadingMode>(
+                    value: ReadingMode.horizontalRightToLeft,
+                    checked: _mode == ReadingMode.horizontalRightToLeft,
+                    child: const Text('横向（从右往左）'),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -850,7 +855,7 @@ class _ZoomViewerState extends State<_ZoomViewer> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('双指缩放 / 拖动查看'),
+        title: Text(Platform.isWindows ? '大图预览' : '双指缩放 / 拖动查看'),
       ),
       body: PageView.builder(
         controller: _controller,

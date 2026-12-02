@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -301,6 +302,27 @@ class _RootShellState extends State<RootShell> {
               ),
             ),
           ),
+          const Spacer(),
+          if (Platform.isWindows)
+            ValueListenableBuilder<String>(
+              valueListenable: AppServices.I.rootDir,
+              builder: (context, directory, _) => IconButton(
+                tooltip: '打开下载目录',
+                icon: const Icon(Icons.folder_open_outlined),
+                onPressed: directory.isEmpty || directory.startsWith('(')
+                    ? null
+                    : () async {
+                        final opened =
+                            await Directory(directory).exists() &&
+                            await PlatformService.openUrl(directory);
+                        if (!opened && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('无法打开目录：$directory')),
+                          );
+                        }
+                      },
+              ),
+            ),
         ],
       ),
     );

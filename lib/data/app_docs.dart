@@ -345,8 +345,27 @@ class Changelog {
   static List<ChangeEntry> get entries => _buildVersion.isEmpty
       ? _mobileEntries
       : [
+          ChangeEntry(
+            version: '1.3.0',
+            date: '2026-12-03',
+            summary: '新增 Hitomi 来源、PDF 导出与桌面列表优化',
+            features: [
+              '支持 Hitomi 搜索和下载，加入最近搜索记录和多线路识图。',
+              '书架可查看已打包的 PDF，支持打开、另存为和定位文件夹。',
+              '窗口宽度和文字大小决定作品列表列数。',
+            ],
+            fixes: ['JM 图片清单为空时自动换线，重试缺页时保留已完成的图片。'],
+          ),
+          ChangeEntry(
+            version: '1.2.1',
+            date: '2026-10-19',
+            summary: '修好「窗口跑到屏幕外，看着像打不开」',
+            fixes: [
+              '上次在最小化状态下关窗口会把坐标记成屏幕外，下次打开就看不见；现在启动时会自动把窗口夹回屏幕内',
+              '关闭时不再保存最小化产生的无效坐标，阅读窗口也一起处理了',
+            ],
+          ),
           _pcEntry,
-          ..._mobileEntries.where((e) => e.version != '1.2.0'),
         ];
 
   /// 找当前版本对应的那条公告，没有就返回 null

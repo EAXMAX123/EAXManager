@@ -232,7 +232,9 @@ class _MascotNavigationRailState extends State<MascotNavigationRail> {
       child: SafeArea(
         right: false,
         child: SizedBox(
-          width: MascotNavigationRail.width,
+          width: MediaQuery.sizeOf(context).width < 1180
+              ? 148
+              : MascotNavigationRail.width,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

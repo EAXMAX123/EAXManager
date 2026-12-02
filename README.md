@@ -1,8 +1,10 @@
-# EAX管理器
+# EAX本子下载器
 
-EAX管理器是一款 Flutter 编写的 Android 漫画搜索、下载与本地阅读工具，当前版本为 **v1.8.1（build 48）**。
+EAX本子下载器是一款支持 Android 和 Windows 的本子下载器，提供漫画搜索、下载与本地阅读。软件内显示为「EAX管理器」。Android 版为 **v1.8.1（build 48）**，Windows x64 版为 **v1.3.0（build 5）**。
 
 [下载 Android v1.8.1](https://github.com/EAXMAX123/eam-update/releases/tag/v1.8.1)
+
+[下载 Windows v1.3.0](https://github.com/EAXMAX123/eam-update/releases/tag/win-v1.3.0)。完整解压后运行 EAXManager.exe。
 
 ## 功能
 
@@ -10,12 +12,12 @@ EAX管理器是一款 Flutter 编写的 Android 漫画搜索、下载与本地�
 - 多源排行与推荐
 - 作品详情、章节下载、下载队列与通知栏进度
 - 本地书架、自定义分类、排序、追更
-- 纵向滚动、横向从左往右或从右往左翻页、双指缩放、音量键翻页、阅读进度保存
+- Android 阅读器支持纵向滚动、横向从左往右或从右往左翻页、双指缩放、音量键翻页、阅读进度保存
 - 本地章节打包成 PDF 分享，可选打开密码；已打包文件长期缓存，可在书架「已打包」页管理
 - JM / 哔咔 / EH 账号登录与收藏
 - 图片识图反查
 - 浅色 / 深色主题、自定义背景
-- Windows 桌面端支持
+- Windows 支持纵向阅读、独立阅读窗口、键盘翻页、自适应作品列表和 PDF 另存为
 
 ## 构建
 
@@ -35,7 +37,7 @@ flutter build apk --release
 Windows 桌面端：
 
 ```bash
-flutter build windows --release
+flutter build windows --release --build-name=1.3.0 --build-number=5 --dart-define=EAX_APP_VERSION=1.3.0 --dart-define=EAX_BUILD_NUMBER=5
 ```
 
 ## 目录

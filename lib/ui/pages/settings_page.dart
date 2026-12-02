@@ -508,46 +508,48 @@ class _SettingsPageState extends State<SettingsPage>
               onChanged: (v) => _update(s.copyWith(showCoverInList: v)),
             ),
 
-            SwitchListTile(
-              secondary: const Icon(Icons.lock_outline),
-              title: const Text('导出的 PDF 带密码'),
-              subtitle: const Text(
-                '分享本地本子时生成加密 PDF，收到的人需要输入密码才能打开；'
-                '密码只保存在本机',
+            if (!PlatformService.isDesktop || s.sharePdfWithPassword)
+              SwitchListTile(
+                secondary: const Icon(Icons.lock_outline),
+                title: const Text('导出的 PDF 带密码'),
+                subtitle: const Text(
+                  '分享本地本子时生成加密 PDF，收到的人需要输入密码才能打开；'
+                  '密码只保存在本机',
+                ),
+                value: s.sharePdfWithPassword,
+                onChanged: (v) async {
+                  await _update(s.copyWith(sharePdfWithPassword: v));
+                  if (v && s.sharePdfPassword.trim().isEmpty && mounted) {
+                    await _editText(
+                      title: '设置 PDF 打开密码',
+                      controller: _sharePassword,
+                      hint: '输入分享时使用的密码',
+                      obscureText: true,
+                      onSave: (value) =>
+                          _update(s.copyWith(sharePdfPassword: value)),
+                    );
+                  }
+                },
               ),
-              value: s.sharePdfWithPassword,
-              onChanged: (v) async {
-                await _update(s.copyWith(sharePdfWithPassword: v));
-                if (v && s.sharePdfPassword.trim().isEmpty && mounted) {
-                  await _editText(
-                    title: '设置 PDF 打开密码',
+            if (!PlatformService.isDesktop)
+              _tile(
+                icon: Icons.password_outlined,
+                title: 'PDF 打开密码',
+                subtitle: s.sharePdfPassword.trim().isEmpty
+                    ? '未设置；开启上面的开关后分享时会要求填写'
+                    : '已设置（本机保存）',
+                trailing: IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _editText(
+                    title: 'PDF 打开密码',
                     controller: _sharePassword,
-                    hint: '输入分享时使用的密码',
+                    hint: '留空表示下次分享时再填写',
                     obscureText: true,
                     onSave: (value) =>
-                        _update(s.copyWith(sharePdfPassword: value)),
-                  );
-                }
-              },
-            ),
-            _tile(
-              icon: Icons.password_outlined,
-              title: 'PDF 打开密码',
-              subtitle: s.sharePdfPassword.trim().isEmpty
-                  ? '未设置；开启上面的开关后分享时会要求填写'
-                  : '已设置（本机保存）',
-              trailing: IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => _editText(
-                  title: 'PDF 打开密码',
-                  controller: _sharePassword,
-                  hint: '留空表示下次分享时再填写',
-                  obscureText: true,
-                  onSave: (value) =>
-                      _update(s.copyWith(sharePdfPassword: value.trim())),
+                        _update(s.copyWith(sharePdfPassword: value.trim())),
+                  ),
                 ),
               ),
-            ),
 
             _section('通知与追更'),
             ListTile(

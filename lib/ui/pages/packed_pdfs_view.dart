@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:path/path.dart' as p;
 
 import '../../data/app_database.dart';
@@ -25,7 +26,7 @@ class PackedPdfsView extends StatefulWidget {
   State<PackedPdfsView> createState() => _PackedPdfsViewState();
 }
 
-enum _PackedAction { share, detail, delete }
+enum _PackedAction { share, saveAs, folder, detail, delete }
 
 class _PackedPdfsViewState extends State<PackedPdfsView> {
   final _search = TextEditingController();
@@ -100,7 +101,11 @@ class _PackedPdfsViewState extends State<PackedPdfsView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            shared ? '已打开分享面板，可以发到 QQ、微信等' : 'PDF 保存在：${item.filePath}',
+            shared
+                ? PlatformService.isDesktop
+                      ? '已使用默认程序打开 PDF'
+                      : '已打开分享面板，可以发到 QQ、微信等'
+                : 'PDF 保存在：${item.filePath}',
           ),
         ),
       );
@@ -145,10 +150,45 @@ class _PackedPdfsViewState extends State<PackedPdfsView> {
     if (mounted) await _load();
   }
 
+  Future<void> _saveAs(PdfPackageItem item) async {
+    Directory? temporary;
+    try {
+      final location = await FileSelectorPlatform.instance.getSaveLocation(
+        options: SaveDialogOptions(suggestedName: p.basename(item.filePath)),
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'PDF', extensions: ['pdf']),
+        ],
+      );
+      if (location == null || p.equals(location.path, item.filePath)) return;
+      final target = File(location.path);
+      temporary = await target.parent.createTemp('.eax-export-');
+      final staged = await File(item.filePath)
+          .copy(p.join(temporary.path, 'export.pdf'));
+      await staged.rename(target.path);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已保存到 ${target.path}')));
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('另存失败：$error')));
+      }
+    } finally {
+      if (temporary != null && await temporary.exists()) {
+        await temporary.delete(recursive: true);
+      }
+    }
+  }
+
   void _onAction(PdfPackageItem item, _PackedAction action) {
     switch (action) {
       case _PackedAction.share:
         _share(item);
+      case _PackedAction.saveAs:
+        _saveAs(item);
+      case _PackedAction.folder:
+        PlatformService.openUrl(p.dirname(item.filePath));
       case _PackedAction.detail:
         _openDetail(item);
       case _PackedAction.delete:
@@ -253,6 +293,8 @@ class _PackedPdfsViewState extends State<PackedPdfsView> {
             Text(
               _search.text.trim().isNotEmpty
                   ? '没有匹配的已打包 PDF\n试试名称、章节或作品 ID'
+                  : PlatformService.isDesktop
+                  ? '还没有已打包的 PDF。请在作品详情页选择「导出 PDF」。'
                   : '还没有打包好的 PDF\n在详情页点「分享 PDF」生成\n之后会一直留在这里，随时能再分享',
               textAlign: TextAlign.center,
               style: TextStyle(color: scheme.outline, height: 1.5),
@@ -350,17 +392,31 @@ class _PackedTile extends StatelessWidget {
               PopupMenuButton<_PackedAction>(
                 tooltip: '更多',
                 onSelected: onAction,
-                itemBuilder: (context) => const [
+                itemBuilder: (context) => [
                   PopupMenuItem(
                     value: _PackedAction.share,
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.share_outlined),
-                      title: Text('分享'),
+                      leading: Icon(
+                        PlatformService.isDesktop
+                            ? Icons.open_in_new
+                            : Icons.share_outlined,
+                      ),
+                      title: Text(PlatformService.isDesktop ? '打开 PDF' : '分享'),
                     ),
                   ),
-                  PopupMenuItem(
+                  if (Platform.isWindows) ...const [
+                    PopupMenuItem(
+                      value: _PackedAction.saveAs,
+                      child: Text('另存为…'),
+                    ),
+                    PopupMenuItem(
+                      value: _PackedAction.folder,
+                      child: Text('打开所在文件夹'),
+                    ),
+                  ],
+                  const PopupMenuItem(
                     value: _PackedAction.detail,
                     child: ListTile(
                       dense: true,
@@ -369,7 +425,7 @@ class _PackedTile extends StatelessWidget {
                       title: Text('打开本子详情'),
                     ),
                   ),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                     value: _PackedAction.delete,
                     child: ListTile(
                       dense: true,
