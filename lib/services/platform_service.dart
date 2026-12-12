@@ -37,6 +37,23 @@ class PlatformService {
     });
   }
 
+  static Future<bool> verifyUpdateApk(File apk, String version) async {
+    if (!Platform.isAndroid) return false;
+    return await _channel.invokeMethod<bool>('verifyUpdateApk', {
+          'path': apk.path,
+          'version': version,
+        }) ??
+        false;
+  }
+
+  static Future<bool> saveUpdateApk(File apk) async {
+    if (!Platform.isAndroid) return false;
+    return await _channel.invokeMethod<bool>('saveUpdateApk', {
+          'path': apk.path,
+        }) ??
+        false;
+  }
+
   /// 进入阅读器时开启，退出时关闭，避免影响系统音量
   static Future<void> setVolumeKeyEnabled(bool enabled) async {
     if (!Platform.isAndroid) return;

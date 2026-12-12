@@ -34,6 +34,16 @@ class Changelog {
 
   static const List<ChangeEntry> _mobileEntries = [
     ChangeEntry(
+      version: '1.8.4',
+      date: '2026-12-12',
+      summary: '新增绅士漫画、JM 备用线路和官方更新包校验',
+      features: [
+        '可按关键词、编号或链接搜索绅士漫画，整章下载后从书架离线阅读。',
+        'JM 新增内置备用线路。应用内下载官方更新时核对文件大小和 SHA-256。保存 APK 前还会核对包名、版本与签名。',
+      ],
+      fixes: ['重试绅士漫画下载时补下损坏的图片，保留正常页面。'],
+    ),
+    ChangeEntry(
       version: '1.8.1',
       date: '2026-12-02',
       summary: '新增 Hitomi 源和左右翻页',
@@ -345,6 +355,16 @@ class Changelog {
   static List<ChangeEntry> get entries => _buildVersion.isEmpty
       ? _mobileEntries
       : [
+          ChangeEntry(
+            version: '1.3.3',
+            date: '2026-12-12',
+            summary: '新增绅士漫画、JM 备用线路和官方更新包校验',
+            features: [
+              '可按关键词、编号或链接搜索绅士漫画，整章下载后从书架离线阅读。',
+              'JM 新增内置备用线路。应用内下载官方更新时核对文件大小和 SHA-256。保存 ZIP 后请完整解压再运行。',
+            ],
+            fixes: ['重试绅士漫画下载时补下损坏的图片，保留正常页面。'],
+          ),
           ChangeEntry(
             version: '1.3.0',
             date: '2026-12-03',

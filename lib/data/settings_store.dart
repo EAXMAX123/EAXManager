@@ -14,6 +14,7 @@ class AppSettings {
     this.r34Dir = '',
     this.sankakuDir = '',
     this.hitomiDir = '',
+    this.wnacgDir = '',
     this.rule34ApiKey = '',
     this.pixivApiBase = '',
     this.pixivImageProxy = '',
@@ -32,7 +33,16 @@ class AppSettings {
     this.backgroundColor = '',
     this.subscribeCheckInterval = 3600,
     this.autoCheckUpdate = true,
-    this.enabledSources = const ['jm', 'pica', 'eh', 'pixiv', 'r34', 'sankaku', 'hitomi'],
+    this.enabledSources = const [
+      'jm',
+      'pica',
+      'eh',
+      'pixiv',
+      'r34',
+      'sankaku',
+      'hitomi',
+      'wnacg',
+    ],
     this.sourcesVersion = 0,
     this.dnsBypass = 'off',
     this.customIpMap = '',
@@ -67,6 +77,7 @@ class AppSettings {
   /// SankakuBlack 下载目录，空表示用默认（JM 目录旁边的 SankakuBlack）
   final String sankakuDir;
   final String hitomiDir;
+  final String wnacgDir;
 
   /// Rule34 官方 DAPI 的 Key；留空时走免登录网页版
   final String rule34ApiKey;
@@ -186,6 +197,7 @@ class AppSettings {
     String? r34Dir,
     String? sankakuDir,
     String? hitomiDir,
+    String? wnacgDir,
     String? rule34ApiKey,
     String? pixivApiBase,
     String? pixivImageProxy,
@@ -225,6 +237,7 @@ class AppSettings {
     r34Dir: r34Dir ?? this.r34Dir,
     sankakuDir: sankakuDir ?? this.sankakuDir,
     hitomiDir: hitomiDir ?? this.hitomiDir,
+    wnacgDir: wnacgDir ?? this.wnacgDir,
     rule34ApiKey: rule34ApiKey ?? this.rule34ApiKey,
     pixivApiBase: pixivApiBase ?? this.pixivApiBase,
     pixivImageProxy: pixivImageProxy ?? this.pixivImageProxy,
@@ -267,6 +280,7 @@ class AppSettings {
     'r34Dir': r34Dir,
     'sankakuDir': sankakuDir,
     'hitomiDir': hitomiDir,
+    'wnacgDir': wnacgDir,
     'rule34ApiKey': rule34ApiKey,
     'pixivApiBase': pixivApiBase,
     'pixivImageProxy': pixivImageProxy,
@@ -308,6 +322,7 @@ class AppSettings {
     r34Dir: json['r34Dir'] as String? ?? '',
     sankakuDir: json['sankakuDir'] as String? ?? '',
     hitomiDir: json['hitomiDir'] as String? ?? '',
+    wnacgDir: json['wnacgDir'] as String? ?? '',
     rule34ApiKey: json['rule34ApiKey'] as String? ?? '',
     pixivApiBase: json['pixivApiBase'] as String? ?? '',
     pixivImageProxy: json['pixivImageProxy'] as String? ?? '',
@@ -330,7 +345,16 @@ class AppSettings {
     autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
     enabledSources:
         (json['enabledSources'] as List?)?.map((e) => e.toString()).toList() ??
-        const ['jm', 'pica', 'eh', 'pixiv', 'r34', 'sankaku', 'hitomi'],
+        const [
+          'jm',
+          'pica',
+          'eh',
+          'pixiv',
+          'r34',
+          'sankaku',
+          'hitomi',
+          'wnacg',
+        ],
     sourcesVersion: json['sourcesVersion'] as int? ?? 0,
     dnsBypass: json['dnsBypass'] as String? ?? 'off',
     customIpMap: json['customIpMap'] as String? ?? '',

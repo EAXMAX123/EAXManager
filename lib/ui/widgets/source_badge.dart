@@ -11,6 +11,7 @@ const Map<String, String> sourceNames = {
   'r34': 'Rule34',
   'sankaku': 'SankakuBlack',
   'hitomi': 'Hitomi',
+  'wnacg': '绅士漫画',
 };
 
 String sourceName(String key) => sourceNames[key] ?? key;

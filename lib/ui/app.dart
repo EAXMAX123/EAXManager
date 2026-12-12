@@ -7,6 +7,7 @@ import '../app_info.dart';
 import '../data/app_docs.dart';
 import '../data/settings_store.dart';
 import '../state/app_services.dart';
+import '../services/official_update.dart';
 import '../services/platform_service.dart';
 import 'pages/about_page.dart';
 import 'pages/downloads_page.dart';
@@ -18,6 +19,7 @@ import 'widgets/changelog_dialog.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/mascot_navigation_bar.dart';
 import 'widgets/retained_tabs.dart';
+import 'widgets/update_download_dialog.dart';
 
 class JmReaderApp extends StatelessWidget {
   const JmReaderApp({super.key});
@@ -93,61 +95,80 @@ class _RootShellState extends State<RootShell> {
     super.dispose();
   }
 
-  /// 检查到新版本：弹一次窗，之后到浏览器里下载
+  /// 自动检查和手动检查共用同一个更新入口。
   Future<void> _onUpdateFound() async {
-    final update = AppServices.I.pendingUpdate.value;
+    final services = AppServices.I;
+    final update = services.pendingUpdate.value;
     if (update == null || _updateDialogOpen || !mounted) return;
-    // 先让本次版本的公告弹完，更新提示随后再弹
     if (!_startupNoticesDone || _changelogDialogOpen) return;
     _updateDialogOpen = true;
-    // 记下来，下次启动不再自动弹同一个版本
-    await AppServices.I.markUpdateNotified(update.version);
-    if (!mounted) {
-      _updateDialogOpen = false;
-      return;
-    }
+    try {
+      await services.markUpdateNotified(update.version);
+      if (!mounted) return;
 
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('发现新版本 v${update.version}'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('当前版本 ${AppInfo.fullVersionText}'),
-              if (update.notes.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(update.notes),
+      final official = OfficialAppUpdate.forOffer(
+        update,
+        windows: Platform.isWindows,
+      );
+      final openCustom =
+          official == null && services.canOpenCustomUpdate(update);
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('发现新版本 v${update.version}'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('当前版本 ${AppInfo.fullVersionText}'),
+                if (update.notes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(update.notes),
+                ],
+                if (openCustom) ...[
+                  const SizedBox(height: 12),
+                  const Text('这条下载地址来自你的自定义更新源，请自行核对安装包。'),
+                ],
+                if (official == null && !openCustom) ...[
+                  const SizedBox(height: 12),
+                  const Text('这次没有可用的安装包下载地址。'),
+                ],
               ],
-              if (update.url.isEmpty) ...[
-                const SizedBox(height: 12),
-                const Text('这次没给下载地址，到交流群里问一下最新安装包。'),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('稍后'),
-          ),
-          if (update.url.isNotEmpty)
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('前往下载'),
             ),
-        ],
-      ),
-    );
-
-    _updateDialogOpen = false;
-    AppServices.I.pendingUpdate.value = null;
-    if (go == true && update.url.isNotEmpty) {
-      // 先挑一条真能下到的线路（GitHub 直连在国内基本不通）
-      final target = await AppServices.I.resolveDownloadUrl(update.url);
-      await PlatformService.openUrl(target);
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('稍后'),
+            ),
+            if (official != null || openCustom)
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(official != null ? '下载并校验' : '打开自定义来源'),
+              ),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+      if (official != null) {
+        await showVerifiedUpdateDownload(
+          context,
+          official,
+          createClient: services.createUpdateClient,
+        );
+      } else if (openCustom) {
+        final target = await services.resolveDownloadUrl(update.url);
+        if (mounted) await PlatformService.openUrl(target);
+      }
+    } finally {
+      if (identical(services.pendingUpdate.value, update)) {
+        services.pendingUpdate.value = null;
+      }
+      _updateDialogOpen = false;
+      if (mounted && services.pendingUpdate.value != null) {
+        unawaited(_onUpdateFound());
+      }
     }
   }
 

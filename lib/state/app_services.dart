@@ -20,6 +20,7 @@ import '../net/net_transport.dart';
 import '../net/doh_resolver.dart';
 import '../services/local_library.dart';
 import '../services/notification_service.dart';
+import '../services/official_update.dart';
 import '../services/platform_service.dart';
 import '../services/subscription_service.dart';
 import '../services/update_service.dart';
@@ -31,6 +32,7 @@ import '../source/pixiv/pixiv_client.dart';
 import '../source/image_search/image_search_service.dart';
 import '../source/pixiv/pixiv_source.dart';
 import '../source/hitomi/hitomi_source.dart';
+import '../source/wnacg/wnacg_source.dart';
 import '../source/r34/r34_source.dart';
 import '../source/sankaku/sankaku_source.dart';
 import '../source/source_registry.dart';
@@ -65,6 +67,7 @@ class AppServices {
   late EhSource eh;
   late PixivSource pixiv;
   late HitomiSource hitomi;
+  late WnacgSource wnacg;
   late R34Source r34;
   late SankakuSource sankaku;
   late SourceRegistry sources;
@@ -143,6 +146,7 @@ class AppServices {
       imageQuality: settings.value.pixivQuality,
     );
     hitomi = HitomiSource(transport: _transportOf(settings.value));
+    wnacg = WnacgSource(transport: _transportOf(settings.value));
     r34 = R34Source(
       transport: _transportOf(settings.value),
       apiKey: settings.value.rule34ApiKey,
@@ -165,7 +169,8 @@ class AppServices {
       ..register(pixiv)
       ..register(r34)
       ..register(sankaku)
-      ..register(hitomi);
+      ..register(hitomi)
+      ..register(wnacg);
 
     final (savedUser, savedAvs, savedPassword) = await AccountStore.load();
     account.value = savedUser;
@@ -211,14 +216,19 @@ class AppServices {
   ///
   /// 1 -> 2 是 v1.2.0 加了 Pixiv 源。以后再加源就把这个数字 +1，
   /// 老用户升级时会自动把新源勾上，不用自己去设置里找。
-  static const int _currentSourcesVersion = 4;
+  static const int _currentSourcesVersion = 5;
 
   Future<AppSettings> _loadSettings() async {
     final loaded = await SettingsStore.load();
     if (loaded.sourcesVersion >= _currentSourcesVersion) return loaded;
 
     final next = [...loaded.enabledSources];
-    for (final key in [if (loaded.sourcesVersion < 2) 'pixiv', if (loaded.sourcesVersion < 3) ...['r34', 'sankaku'], 'hitomi']) {
+    for (final key in [
+      if (loaded.sourcesVersion < 2) 'pixiv',
+      if (loaded.sourcesVersion < 3) ...['r34', 'sankaku'],
+      if (loaded.sourcesVersion < 4) 'hitomi',
+      'wnacg',
+    ]) {
       if (!next.contains(key)) next.add(key);
     }
     final migrated = loaded.copyWith(
@@ -295,6 +305,7 @@ class AppServices {
     r34.configure(apiKey: s.rule34ApiKey);
     sankaku.updateTransport(transport);
     hitomi.updateTransport(transport);
+    wnacg.updateTransport(transport);
 
     imageSearch.transport = transport;
     imageSearch.configure(
@@ -376,6 +387,10 @@ class AppServices {
     final update = await UpdateService.check(
       target,
       transport: _transportOf(settings.value),
+      accepts: (offer, source) =>
+          OfficialAppUpdate.forOffer(offer, windows: Platform.isWindows) !=
+              null ||
+          (url.isNotEmpty && !_builtInUpdateSources.contains(source)),
     );
 
     if (update == null) {
@@ -391,6 +406,29 @@ class AppServices {
     pendingUpdate.value = update;
     return manual ? '发现新版本 v${update.version}' : '';
   }
+
+  static final _builtInUpdateSources = {
+    ...UpdateService.candidates(AppInfo.updateCheckUrl),
+    ...UpdateService.candidates(AppInfo.updateCheckUrlWindows),
+    ...UpdateService.candidates(
+      'https://raw.githubusercontent.com/EAXMAX123/EAXManager-PC/main/update.json',
+    ),
+  };
+
+  /// Only explicitly configured feeds may open an unverified web download.
+  bool canOpenCustomUpdate(AppUpdate update) {
+    final source = update.sourceUrl;
+    final target = Uri.tryParse(update.url);
+    return source != null &&
+        !_builtInUpdateSources.contains(source) &&
+        target != null &&
+        (target.scheme == 'https' || target.scheme == 'http') &&
+        target.host.isNotEmpty &&
+        target.userInfo.isEmpty;
+  }
+
+  HttpClient createUpdateClient() =>
+      _transportOf(settings.value).createClient();
 
   /// 挑一条真能用的安装包下载地址
   ///
@@ -636,6 +674,7 @@ class AppServices {
       'r34': s.r34Dir,
       'sankaku': s.sankakuDir,
       'hitomi': s.hitomiDir,
+      'wnacg': s.wnacgDir,
     };
 
     final roots = <String, String>{};

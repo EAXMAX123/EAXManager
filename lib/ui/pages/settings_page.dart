@@ -154,6 +154,13 @@ class _SettingsPageState extends State<SettingsPage>
                     effective: JmStorage.sourceRoot(root, 'hitomi'),
                     apply: (dir) => s.copyWith(hitomiDir: dir),
                   ),
+                  _dirTile(
+                    title: '绅士漫画下载目录',
+                    hint: '留空放在 JM 目录旁边的绅士漫画',
+                    value: s.wnacgDir,
+                    effective: JmStorage.sourceRoot(root, 'wnacg'),
+                    apply: (dir) => s.copyWith(wnacgDir: dir),
+                  ),
                 ],
               ),
             ),

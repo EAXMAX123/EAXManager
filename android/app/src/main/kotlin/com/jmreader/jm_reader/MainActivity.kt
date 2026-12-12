@@ -1,19 +1,24 @@
 package com.jmreader.jm_reader
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -39,6 +44,20 @@ class MainActivity : FlutterActivity() {
 
     private val channelName = "jm_reader/platform"
     private var methodChannel: MethodChannel? = null
+    private var updateVerificationPending = false
+    private var verifiedUpdateApk: CachedUpdateApk? = null
+    private var pendingUpdateSave: UpdateSaveRequest? = null
+
+    private data class CachedUpdateApk(val file: File, val size: Long, val modified: Long) {
+        fun isUnchanged(): Boolean =
+            file.isFile && file.length() == size && file.lastModified() == modified
+    }
+
+    private data class UpdateSaveRequest(
+        val apk: CachedUpdateApk,
+        val result: MethodChannel.Result,
+        var copying: Boolean = false,
+    )
 
     /** 仅在阅读器页面开启，避免影响系统音量调节 */
     private var volumeKeyEnabled = false
@@ -103,6 +122,20 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("title") ?: "分享",
                         ),
                     )
+                }
+
+                "verifyUpdateApk" -> {
+                    val args = call.arguments as? Map<*, *>
+                    verifyUpdateApk(
+                        args?.get("path") as? String ?: "",
+                        args?.get("version") as? String ?: "",
+                        result,
+                    )
+                }
+
+                "saveUpdateApk" -> {
+                    val args = call.arguments as? Map<*, *>
+                    saveUpdateApk(args?.get("path") as? String ?: "", result)
                 }
 
                 "protectPdf" -> {
@@ -191,6 +224,159 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             // 扫描失败不影响 App 使用
         }
+    }
+
+    private fun cachedUpdateApk(path: String): CachedUpdateApk? {
+        if (path.isEmpty()) return null
+        return try {
+            val file = File(path).canonicalFile
+            val parent = file.parentFile ?: return null
+            if (parent.parentFile != cacheDir.canonicalFile ||
+                !parent.name.startsWith(UPDATE_CACHE_PREFIX) ||
+                !file.name.endsWith(".apk") ||
+                !file.isFile
+            ) return null
+            val length = file.length()
+            if (length <= 0L) return null
+            CachedUpdateApk(file, length, file.lastModified())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun verifyUpdateApk(path: String, version: String, result: MethodChannel.Result) {
+        if (updateVerificationPending || pendingUpdateSave != null) {
+            result.success(false)
+            return
+        }
+        verifiedUpdateApk = null
+        if (version.isBlank()) {
+            result.success(false)
+            return
+        }
+
+        updateVerificationPending = true
+        Thread {
+            val verified = try {
+                cachedUpdateApk(path)?.takeIf {
+                    matchesInstalledPackage(it.file, version) && it.isUnchanged()
+                }
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread {
+                updateVerificationPending = false
+                verifiedUpdateApk = verified
+                result.success(verified != null)
+            }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun matchesInstalledPackage(file: File, version: String): Boolean {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val installed = packageManager.getPackageInfo(packageName, flags)
+        val archive = packageManager.getPackageArchiveInfo(file.path, flags) ?: return false
+        if (archive.packageName != packageName ||
+            archive.versionName != version ||
+            PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed)
+        ) return false
+
+        val signers = apkSigners(installed)
+        return signers.isNotEmpty() && signers == apkSigners(archive)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun apkSigners(info: PackageInfo): Set<Signature> = (
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
+    )?.toSet().orEmpty()
+
+    @Suppress("DEPRECATION")
+    private fun saveUpdateApk(path: String, result: MethodChannel.Result) {
+        if (updateVerificationPending || pendingUpdateSave != null) {
+            result.error("update_apk_busy", "已有安装包正在校验或保存", null)
+            return
+        }
+        val apk = cachedUpdateApk(path)
+        if (apk == null || apk != verifiedUpdateApk) {
+            result.error("update_apk_unverified", "安装包尚未通过校验或文件已变化", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            putExtra(Intent.EXTRA_TITLE, apk.file.name)
+        }
+        pendingUpdateSave = UpdateSaveRequest(apk, result)
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_UPDATE_APK)
+        } catch (_: Exception) {
+            pendingUpdateSave = null
+            result.error("update_apk_save_failed", "无法打开系统文件保存窗口", null)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SAVE_UPDATE_APK) return
+        val request = pendingUpdateSave ?: return
+        if (request.copying) return
+
+        if (resultCode == RESULT_CANCELED) {
+            pendingUpdateSave = null
+            request.result.success(false)
+            return
+        }
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            pendingUpdateSave = null
+            request.result.error("update_apk_save_failed", "系统未返回可写入的文件位置", null)
+            return
+        }
+
+        request.copying = true
+        Thread {
+            val saved = copyUpdateApk(request.apk, uri)
+            runOnUiThread {
+                pendingUpdateSave = null
+                if (saved) {
+                    verifiedUpdateApk = null
+                    request.result.success(true)
+                } else {
+                    request.result.error("update_apk_save_failed", "无法完整保存安装包", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun copyUpdateApk(apk: CachedUpdateApk, uri: Uri): Boolean {
+        val saved = try {
+            apk.isUnchanged() && apk.file.inputStream().use { input ->
+                val output = contentResolver.openOutputStream(uri, "w") ?: return@use false
+                output.use { input.copyTo(it) == apk.size } && apk.isUnchanged()
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (!saved) {
+            // 系统的创建文档操作会新建文件，写入失败时清理此不完整副本。
+            runCatching {
+                if (DocumentsContract.isDocumentUri(this, uri)) {
+                    DocumentsContract.deleteDocument(contentResolver, uri)
+                }
+            }
+        }
+        return saved
     }
 
     /** 用系统浏览器打开链接（下载页、新版本安装包） */
@@ -397,6 +583,8 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val REQUEST_STORAGE_CODE = 1001
+        private const val REQUEST_SAVE_UPDATE_APK = 7241
+        private const val UPDATE_CACHE_PREFIX = "eax-update-"
 
         /** 与 Dart 侧 JmStorage.nomediaFileName 保持一致 */
         private const val NOMEDIA_FILE = ".nomedia"

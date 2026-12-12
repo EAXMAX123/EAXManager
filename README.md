@@ -1,14 +1,16 @@
 # EAX本子下载器
 
-EAX本子下载器是一款支持 Android 和 Windows 的本子下载器，提供漫画搜索、下载与本地阅读。软件内显示为「EAX管理器」。Android 版为 **v1.8.1（build 48）**，Windows x64 版为 **v1.3.0（build 5）**。
+EAX本子下载器是一款支持 Android 和 Windows 的本子下载器，提供漫画搜索、下载与本地阅读。软件内显示为「EAX管理器」。Android 版为 **v1.8.4（build 51）**，Windows x64 版为 **v1.3.3（build 8）**。
 
-[下载 Android v1.8.1](https://github.com/EAXMAX123/eam-update/releases/tag/v1.8.1)
+[下载 Android v1.8.4](https://github.com/EAXMAX123/eam-update/releases/tag/v1.8.4)
 
-[下载 Windows v1.3.0](https://github.com/EAXMAX123/eam-update/releases/tag/win-v1.3.0)。完整解压后运行 EAXManager.exe。
+[下载 Windows v1.3.3](https://github.com/EAXMAX123/eam-update/releases/tag/win-v1.3.3)。完整解压后运行 EAXManager.exe。
 
 ## 功能
 
-- 多源搜索：JM、哔咔、EH、Pixiv、Rule34、SankakuBlack、Hitomi
+- 多源搜索：JM、哔咔、EH、Pixiv、Rule34、SankakuBlack、Hitomi、绅士漫画（WNACG）
+- 绅士漫画支持关键词、编号或链接搜索，整章下载后可离线阅读。重试时保留正常页面
+- 官方更新下载时核对 GitHub 发布记录、文件大小和 SHA-256，Android 另核对包名、版本和签名
 - 多源排行与推荐
 - 作品详情、章节下载、下载队列与通知栏进度
 - 本地书架、自定义分类、排序、追更
@@ -37,7 +39,7 @@ flutter build apk --release
 Windows 桌面端：
 
 ```bash
-flutter build windows --release --build-name=1.3.0 --build-number=5 --dart-define=EAX_APP_VERSION=1.3.0 --dart-define=EAX_BUILD_NUMBER=5
+flutter build windows --release --build-name=1.3.3 --build-number=8 --dart-define=EAX_APP_VERSION=1.3.3 --dart-define=EAX_BUILD_NUMBER=8
 ```
 
 ## 目录
@@ -50,7 +52,7 @@ flutter build windows --release --build-name=1.3.0 --build-number=5 --dart-defin
 
 ## 开源范围
 
-公开源码沿用 AGPL-3.0，包含 Hitomi 搜索下载和完整阅读器。正式安装包另含赞助者专属内容。
+公开源码沿用 AGPL-3.0，包含绅士漫画、Hitomi 搜索下载和完整阅读器。正式安装包另含赞助者专属内容。
 
 ## 说明
 

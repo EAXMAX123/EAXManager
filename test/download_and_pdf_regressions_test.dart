@@ -8,6 +8,7 @@ import 'package:jm_reader/data/app_database.dart';
 import 'package:jm_reader/data/settings_store.dart';
 import 'package:jm_reader/jm/jm_storage.dart';
 import 'package:jm_reader/services/pdf_share_service.dart';
+import 'package:jm_reader/source/chapter_downloader.dart';
 import 'package:jm_reader/source/comic_source.dart';
 import 'package:jm_reader/source/source_registry.dart';
 import 'package:jm_reader/state/app_services.dart';
@@ -88,6 +89,108 @@ void main() {
     expect(source.requested, ['/2']);
     expect(await JmStorage.countImages(task.dirPath), 2);
     expect((await dao.getBookshelf(task.sid))?.downloaded, 1);
+  });
+
+  test('绅士漫画拒绝伪图片，补下缺页后整章可按本地图片解码', () async {
+    final dio = Dio();
+    addTearDown(() => dio.close(force: true));
+    final requests = <String>[];
+    final jpg = image.encodeJpg(image.Image(width: 2, height: 2));
+    var serveSecond = false;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final page = options.uri.path;
+          requests.add(page);
+          handler.resolve(
+            Response<List<int>>(
+              requestOptions: options,
+              data: page.endsWith('/2') && !serveSecond
+                  ? '<html>Temporary error</html>'.codeUnits
+                  : jpg,
+              statusCode: 200,
+            ),
+          );
+        },
+      ),
+    );
+    final downloader = ChapterDownloader(dio: dio, retryPerImage: 0);
+    final plan = ChapterPlan(
+      images: [
+        for (final page in [1, 2])
+          ChapterImage(
+            url: 'https://example.invalid/$page',
+            fileName: '$page.jpg',
+          ),
+      ],
+    );
+    final first = await downloader.download(
+      sid: const SourceId('wnacg', '123'),
+      plan: plan,
+      chapterIndex: 1,
+      root: root,
+    );
+    expect(first.done, 2);
+    expect(first.failed, 1);
+    expect(await JmStorage.countImages(first.dir), 1);
+
+    serveSecond = true;
+    requests.clear();
+    final second = await downloader.download(
+      sid: const SourceId('wnacg', '123'),
+      plan: plan,
+      chapterIndex: 1,
+      root: root,
+    );
+    expect(second.failed, 0);
+    expect(second.skipped, 1);
+    expect(requests, ['/2']);
+    final files = await JmStorage.listImages(second.dir);
+    expect(files, hasLength(2));
+    for (final file in files) {
+      expect(image.decodeImage(await file.readAsBytes()), isNotNull);
+    }
+  });
+
+  test('绅士漫画重试补回损坏的本地页，截断的 PNG 不能算成功', () async {
+    final dio = Dio();
+    addTearDown(() => dio.close(force: true));
+    final png = image.encodePng(image.Image(width: 4, height: 4));
+    var data = png;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          handler.resolve(
+            Response<List<int>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: data,
+            ),
+          );
+        },
+      ),
+    );
+    final downloader = ChapterDownloader(dio: dio, retryPerImage: 0);
+    Future<ChapterResult> run() => downloader.download(
+      sid: const SourceId('wnacg', '124'),
+      plan: ChapterPlan(
+        images: [
+          ChapterImage(url: 'https://example.invalid/1', fileName: '1.png'),
+        ],
+      ),
+      chapterIndex: 1,
+      root: root,
+    );
+    final result = await run();
+    final page = (await JmStorage.listImages(result.dir)).single;
+    await page.writeAsString('<html>error</html>');
+    final retry = await run();
+    expect(retry.skipped, 0);
+    expect(await page.readAsBytes(), png);
+    await page.delete();
+    data = png.sublist(0, png.length - 12);
+    expect((await run()).failed, 1);
+    expect(await page.exists(), isFalse);
   });
 
   test('旧版隐藏的缺页任务重新显示为失败，完整任务不受影响', () async {

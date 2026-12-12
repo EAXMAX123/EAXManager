@@ -63,6 +63,7 @@ class JmDomains {
     'www.cdngwc.net',
     'www.cdngwc.club',
     'www.cdnutc.me',
+    'www.cdnutc.cc',
   ];
 
   /// 获取最新 API 域名的地址（返回内容为 AES 加密文本）

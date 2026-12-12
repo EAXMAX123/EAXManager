@@ -24,6 +24,7 @@ class JmStorage {
     'r34': 'Rule34',
     'sankaku': 'SankakuBlack',
     'hitomi': 'Hitomi',
+    'wnacg': '绅士漫画',
   };
 
   /// 某个源的下载根目录

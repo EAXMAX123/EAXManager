@@ -14,7 +14,12 @@ import '../net/net_transport.dart';
 
 /// 一次检查的结果
 class AppUpdate {
-  const AppUpdate({required this.version, this.url = '', this.notes = ''});
+  const AppUpdate({
+    required this.version,
+    this.url = '',
+    this.notes = '',
+    this.sourceUrl,
+  });
 
   /// 最新版本号，形如 `1.1.5`
   final String version;
@@ -24,6 +29,9 @@ class AppUpdate {
 
   /// 这一版改了什么
   final String notes;
+
+  /// 返回本条更新信息的清单地址。解析文本本身时为空。
+  final String? sourceUrl;
 }
 
 class UpdateService {
@@ -37,6 +45,7 @@ class UpdateService {
   static Future<AppUpdate?> check(
     String urls, {
     NetTransport transport = const NetTransport(),
+    bool Function(AppUpdate update, String sourceUrl)? accepts,
   }) async {
     final list = candidates(urls);
     if (list.isEmpty) return null;
@@ -50,8 +59,14 @@ class UpdateService {
         final parsed = text == null ? null : parsePayload(text);
         final found =
             parsed != null &&
-                compareVersion(parsed.version, AppInfo.version) > 0
-            ? parsed
+                compareVersion(parsed.version, AppInfo.version) > 0 &&
+                (accepts?.call(parsed, url) ?? true)
+            ? AppUpdate(
+                version: parsed.version,
+                url: parsed.url,
+                notes: parsed.notes,
+                sourceUrl: url,
+              )
             : null;
 
         if (found != null) {

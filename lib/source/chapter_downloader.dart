@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 import '../jm/jm_scramble.dart';
@@ -128,7 +129,12 @@ class ChapterDownloader {
       if (index != null &&
           index > 0 &&
           index <= total &&
-          await file.length() > 0) {
+          await file.length() > 0 &&
+          (sid.source != 'wnacg' ||
+              _isCompleteImage(
+                await file.readAsBytes(),
+                p.extension(file.path).toLowerCase(),
+              ))) {
         savedPages.add(index);
       }
     }
@@ -216,6 +222,41 @@ class ChapterDownloader {
     );
   }
 
+  // 格式探测可能只检查文件头。重试和初次下载都核对容器长度或结束标志，
+  // 无需在主线程解码整张大图。部分编码器会在结束标志后追加填充字节。
+  static bool _isCompleteImage(Uint8List bytes, String suffix) {
+    if (bytes.length < 16) return false;
+    try {
+      if (img.findDecoderForNamedImage('page$suffix')?.isValidFile(bytes) !=
+          true) {
+        return false;
+      }
+      if (suffix == '.webp') {
+        return ByteData.sublistView(bytes).getUint32(4, Endian.little) + 8 ==
+            bytes.length;
+      }
+      final end = switch (suffix) {
+        '.jpg' || '.jpeg' => const [0xff, 0xd9],
+        '.png' => const [0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82],
+        '.gif' => const [0x3b],
+        _ => null,
+      };
+      if (end == null) return false;
+      var i = bytes.length - 1;
+      while (i >= end.length && bytes[i] == 0) {
+        i--;
+      }
+      for (var j = end.length - 1; j >= 0; j--) {
+        if (bytes[i--] != end[j]) return false;
+      }
+      return true;
+    } on RangeError {
+      return false;
+    } on Exception {
+      return false;
+    }
+  }
+
   Future<void> _fetchOne({
     required SourceId sid,
     required ChapterPlan plan,
@@ -243,14 +284,20 @@ class ChapterDownloader {
           throw const FormatException('图片响应为空');
         }
 
-        if (sid.source == 'hitomi' && (bytes.length < 12 ||
-            String.fromCharCodes(bytes.take(4)) != 'RIFF' ||
-            String.fromCharCodes(bytes.getRange(8,12)) != 'WEBP')) {
+        if (sid.source == 'hitomi' &&
+            (bytes.length < 12 ||
+                String.fromCharCodes(bytes.take(4)) != 'RIFF' ||
+                String.fromCharCodes(bytes.getRange(8, 12)) != 'WEBP')) {
           throw const FormatException('Hitomi 返回的内容不是 WebP 图片');
         }
 
+        final raw = Uint8List.fromList(bytes);
+        if (sid.source == 'wnacg' && !_isCompleteImage(raw, suffix)) {
+          throw const FormatException('绅士漫画返回的内容不是预期格式的图片');
+        }
+
         final payload = await _prepare(
-          Uint8List.fromList(bytes),
+          raw,
           plan: plan,
           fileName: current.fileName,
           suffix: suffix,
