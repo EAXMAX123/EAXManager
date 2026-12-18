@@ -1,10 +1,10 @@
 # EAX本子下载器
 
-EAX本子下载器是一款支持 Android 和 Windows 的本子下载器，提供漫画搜索、下载与本地阅读。软件内显示为「EAX管理器」。Android 版为 **v1.8.4（build 51）**，Windows x64 版为 **v1.3.3（build 8）**。
+EAX本子下载器是一款支持 Android 和 Windows 的本子下载器，提供漫画搜索、下载与本地阅读。软件内显示为「EAX管理器」。Android 版为 **v1.8.5（build 52）**，Windows x64 版为 **v1.3.4（build 9）**。
 
-[下载 Android v1.8.4](https://github.com/EAXMAX123/eam-update/releases/tag/v1.8.4)
+[下载 Android v1.8.5](https://github.com/EAXMAX123/eam-update/releases/tag/v1.8.5)
 
-[下载 Windows v1.3.3](https://github.com/EAXMAX123/eam-update/releases/tag/win-v1.3.3)。完整解压后运行 EAXManager.exe。
+[下载 Windows v1.3.4](https://github.com/EAXMAX123/eam-update/releases/tag/win-v1.3.4)。完整解压后运行 EAXManager.exe。
 
 ## 功能
 
@@ -39,7 +39,7 @@ flutter build apk --release
 Windows 桌面端：
 
 ```bash
-flutter build windows --release --build-name=1.3.3 --build-number=8 --dart-define=EAX_APP_VERSION=1.3.3 --dart-define=EAX_BUILD_NUMBER=8
+flutter build windows --release --build-name=1.3.4 --build-number=9 --dart-define=EAX_APP_VERSION=1.3.4 --dart-define=EAX_BUILD_NUMBER=9
 ```
 
 ## 目录

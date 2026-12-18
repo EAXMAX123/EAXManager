@@ -712,13 +712,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           left: 8,
           right: 8,
         ),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.black87, Colors.transparent],
-          ),
-        ),
+        decoration: const BoxDecoration(color: Colors.black87),
         child: Row(
           children: [
             IconButton(
@@ -728,14 +722,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             Expanded(
               child: Text(
                 widget.albumTitle,
-                style: const TextStyle(color: Colors.white),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: Colors.white),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             Text(
-              '第 ${widget.chapterIndex} 话  ${_currentIndex + 1}/${_files.length}',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              _files.isEmpty
+                  ? '第 ${widget.chapterIndex} 话'
+                  : '第 ${widget.chapterIndex} 话  ${_currentIndex + 1}/${_files.length}',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
             if (!Platform.isWindows)
               PopupMenuButton<ReadingMode>(
@@ -773,46 +774,67 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       right: 0,
       child: Container(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).padding.bottom + 8,
-          top: 8,
+          bottom: MediaQuery.of(context).padding.bottom + 4,
+          top: 0,
         ),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [Colors.black87, Colors.transparent],
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        decoration: const BoxDecoration(color: Colors.black87),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            TextButton.icon(
-              onPressed: () => _switchChapter(-1),
-              icon: const Icon(Icons.skip_previous, color: Colors.white),
-              label: const Text('上一话', style: TextStyle(color: Colors.white)),
-            ),
-            TextButton.icon(
-              onPressed: () {
-                if (_isHorizontal) {
-                  _pageHorizontalTo(0);
-                } else if (_scroll.hasClients) {
-                  setState(() {
-                    _initialIndex = 0;
-                    _currentIndex = 0;
-                    _targetIndex = 0;
-                    _metricsWidth = 0;
-                  });
-                  _scroll.jumpTo(0);
-                  unawaited(_saveProgress());
-                }
-              },
-              icon: const Icon(Icons.vertical_align_top, color: Colors.white),
-              label: const Text('顶部', style: TextStyle(color: Colors.white)),
-            ),
-            TextButton.icon(
-              onPressed: () => _switchChapter(1),
-              icon: const Icon(Icons.skip_next, color: Colors.white),
-              label: const Text('下一话', style: TextStyle(color: Colors.white)),
+            if (_files.isNotEmpty)
+              LinearProgressIndicator(
+                minHeight: 3,
+                value: ((_currentIndex + 1) / _files.length).clamp(0.0, 1.0),
+                backgroundColor: Colors.white24,
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _switchChapter(-1),
+                    icon: const Icon(Icons.chevron_left, color: Colors.white),
+                    label: const Text(
+                      '上一话',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      if (_isHorizontal) {
+                        _pageHorizontalTo(0);
+                      } else if (_scroll.hasClients) {
+                        setState(() {
+                          _initialIndex = 0;
+                          _currentIndex = 0;
+                          _targetIndex = 0;
+                          _metricsWidth = 0;
+                        });
+                        _scroll.jumpTo(0);
+                        unawaited(_saveProgress());
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.vertical_align_top_outlined,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      '顶部',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _switchChapter(1),
+                    icon: const Icon(Icons.chevron_right, color: Colors.white),
+                    label: const Text(
+                      '下一话',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -6,6 +6,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/press_row.dart';
+
 import '../../jm/jm_exception.dart';
 import '../../jm/jm_models.dart';
 import '../../source/comic_source.dart';
@@ -314,7 +316,7 @@ class _JmFavoritesState extends State<_JmFavorites> {
 
   Widget _buildFolderBar() {
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -371,37 +373,44 @@ class _JmFavoritesState extends State<_JmFavorites> {
               );
             }
             final item = _items[index];
-            return ListTile(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => DetailPage(
-                    sid: SourceId('jm', item.id),
-                    title: item.name,
+            return PressRow(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => DetailPage(
+                      sid: SourceId('jm', item.id),
+                      title: item.name,
+                    ),
                   ),
                 ),
-              ),
-              onLongPress: () => _removeFavorite(item),
-              leading: AlbumCover(
-                albumId: item.id,
-                coverUrl: AppServices.I.client.coverUrl(item.id),
-                show: AppServices.I.settings.value.showCoverInList,
-              ),
-              title: Text(
-                item.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: item.author.isEmpty
-                  ? null
-                  : Text(
-                      item.author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-              trailing: IconButton(
-                icon: const Icon(Icons.favorite, color: Colors.pinkAccent),
-                tooltip: '取消收藏',
-                onPressed: () => _removeFavorite(item),
+                onLongPress: () => _removeFavorite(item),
+                leading: AlbumCover(
+                  albumId: item.id,
+                  coverUrl: AppServices.I.client.coverUrl(item.id),
+                  show: AppServices.I.settings.value.showCoverInList,
+                ),
+                title: Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: item.author.isEmpty
+                    ? null
+                    : Text(
+                        item.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                trailing: IconButton(
+                  icon: Icon(
+                    Icons.favorite_outline,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  tooltip: '取消收藏',
+                  onPressed: () => _removeFavorite(item),
+                ),
               ),
             );
           },
@@ -682,35 +691,43 @@ class _PicaFavoritesState extends State<_PicaFavorites> {
               );
             }
             final item = _items[index];
-            return ListTile(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => DetailPage(sid: item.sid, title: item.title),
+            return PressRow(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        DetailPage(sid: item.sid, title: item.title),
+                  ),
                 ),
-              ),
-              onLongPress: () => _removeFavorite(item),
-              leading: AlbumCover(
-                albumId: item.sid.id,
-                coverUrl: item.coverUrl,
-                httpHeaders: item.coverHeaders,
-                show: AppServices.I.settings.value.showCoverInList,
-              ),
-              title: Text(
-                item.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: item.subtitle.isEmpty
-                  ? null
-                  : Text(
-                      item.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-              trailing: IconButton(
-                icon: const Icon(Icons.favorite, color: Colors.pinkAccent),
-                tooltip: '取消收藏',
-                onPressed: () => _removeFavorite(item),
+                onLongPress: () => _removeFavorite(item),
+                leading: AlbumCover(
+                  albumId: item.sid.id,
+                  coverUrl: item.coverUrl,
+                  httpHeaders: item.coverHeaders,
+                  show: AppServices.I.settings.value.showCoverInList,
+                ),
+                title: Text(
+                  item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: item.subtitle.isEmpty
+                    ? null
+                    : Text(
+                        item.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                trailing: IconButton(
+                  icon: Icon(
+                    Icons.favorite_outline,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  tooltip: '取消收藏',
+                  onPressed: () => _removeFavorite(item),
+                ),
               ),
             );
           },

@@ -27,12 +27,19 @@ class SourceBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        color: scheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(4),
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         sourceName(source),
-        style: TextStyle(fontSize: 10, color: scheme.onSecondaryContainer),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.35,
+          color: scheme.onSurfaceVariant,
+        ),
       ),
     );
   }

@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
+
 import '../../data/app_database.dart';
 import '../../jm/jm_storage.dart';
 import '../../services/local_library.dart';
@@ -242,7 +244,12 @@ class _DetailPageState extends State<DetailPage> {
           ],
         ),
       ),
-      body: _buildBody(),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: _buildBody(),
+        ),
+      ),
     );
   }
 
@@ -298,9 +305,10 @@ class _DetailPageState extends State<DetailPage> {
                 coverUrl: detail.coverUrl,
                 httpHeaders: detail.coverHeaders,
                 localPath: _localCover,
-                width: 120,
-                height: 160,
-                radius: 12,
+                width: MediaQuery.sizeOf(context).width < 380 ? 96 : 136,
+                height: MediaQuery.sizeOf(context).width < 380 ? 128 : 180,
+                radius: 10,
+                fallbackTitle: detail.title,
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -309,7 +317,7 @@ class _DetailPageState extends State<DetailPage> {
                   children: [
                     Text(
                       detail.title,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
                     _kv('作者', detail.authorText),
@@ -343,7 +351,7 @@ class _DetailPageState extends State<DetailPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(
               detail.description,
-              style: Theme.of(context).textTheme.bodySmall,
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
         if (isVideo) ...[
@@ -472,7 +480,9 @@ class _DetailPageState extends State<DetailPage> {
                       (_favorite ?? false)
                           ? Icons.favorite
                           : Icons.favorite_border,
-                      color: (_favorite ?? false) ? Colors.pinkAccent : null,
+                      color: (_favorite ?? false)
+                          ? Theme.of(context).colorScheme.tertiary
+                          : null,
                     ),
                     tooltip: (_favorite ?? false) ? '取消收藏' : '收藏',
                   ),
@@ -933,9 +943,13 @@ class _DetailPageState extends State<DetailPage> {
       subtitle: isVideo
           ? const Text('视频内容 · 暂不支持下载和内置播放')
           : _taskSubtitle(task) ?? _localSubtitle(chapter.index),
-      leading: CircleAvatar(
-        radius: 18,
-        child: Text('${chapter.index}', style: const TextStyle(fontSize: 12)),
+      leading: SizedBox(
+        width: 36,
+
+        child: Text(
+          '${chapter.index}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
       ),
       onTap: isVideo
           ? (detail.webUrl.trim().isEmpty
@@ -951,7 +965,7 @@ class _DetailPageState extends State<DetailPage> {
                   : () => PlatformService.openUrl(detail.webUrl.trim()),
             )
           : _offline
-          ? const Icon(Icons.check_circle, color: Colors.green)
+          ? Icon(Icons.check_circle, color: AppTheme.success(context))
           : _taskTrailing(task, detail, chapter),
     );
   }
@@ -1024,7 +1038,7 @@ class _DetailPageState extends State<DetailPage> {
           onPressed: () => AppServices.I.downloads.retryTask(task.id),
         );
       case DownloadStatus.done:
-        return const Icon(Icons.check_circle, color: Colors.green);
+        return Icon(Icons.check_circle, color: AppTheme.success(context));
     }
   }
 

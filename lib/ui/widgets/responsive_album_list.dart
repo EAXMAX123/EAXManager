@@ -1,7 +1,3 @@
-/// 本子列表：手机上竖着排一列，电脑上按窗口宽度铺成两三列
-///
-/// 卡片本身的高度是固定的（封面 80 加内边距），所以能直接塞进网格，
-/// 不需要改动每张卡片的显示逻辑。
 library;
 
 import 'dart:io' show Platform;
@@ -33,49 +29,29 @@ class ResponsiveAlbumList extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final ScrollPhysics? physics;
 
-  /// 卡片高度：封面 80 + 上下内边距 12*2，再加 Card 自带的上下外边距 5*2
-  static const double _tileHeight = 114;
-  static const double _maxTileWidth = 460;
-
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     if (!Platform.isWindows && width < 900) return _list();
-
-    if (Platform.isWindows) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          const spacing = 8.0;
-          final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
-            1.0,
-            double.infinity,
-          );
-          final inset = padding.resolve(Directionality.of(context)).horizontal;
-          final available =
-              (constraints.hasBoundedWidth ? constraints.maxWidth : width) -
-              inset;
-          final columns = ((available + spacing) / (360 * scale + spacing))
-              .floor()
-              .clamp(1, 4);
-          if (columns == 1) return _list();
-          return _grid(
-            context,
-            SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisExtent: (_tileHeight + 18) * scale,
-              crossAxisSpacing: spacing,
-              mainAxisSpacing: spacing,
-            ),
-          );
-        },
-      );
-    }
-    return _grid(
-      context,
-      const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: _maxTileWidth,
-        mainAxisExtent: _tileHeight,
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+          1.0,
+          double.infinity,
+        );
+        final available =
+            (constraints.hasBoundedWidth ? constraints.maxWidth : width) -
+            padding.resolve(Directionality.of(context)).horizontal;
+        final columns = (available / (360 * scale)).floor().clamp(1, 4);
+        if (columns == 1) return _list();
+        return _grid(
+          context,
+          SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisExtent: 140 * scale,
+          ),
+        );
+      },
     );
   }
 

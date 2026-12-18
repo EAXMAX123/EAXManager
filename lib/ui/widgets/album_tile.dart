@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
 import 'album_cover.dart';
+import 'press_row.dart';
 import 'source_badge.dart';
 
 class AlbumTile extends StatelessWidget {
@@ -15,11 +16,13 @@ class AlbumTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final subtitle = item.subtitle.isNotEmpty ? item.subtitle : item.author;
     final showCover = AppServices.I.settings.value.showCoverInList;
-    return Card(
+    final theme = Theme.of(context);
+    return PressRow(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(vertical: 16),
           child: Row(
             children: [
               if (showCover) ...[
@@ -27,40 +30,43 @@ class AlbumTile extends StatelessWidget {
                   albumId: item.sid.id,
                   coverUrl: item.coverUrl,
                   httpHeaders: item.coverHeaders,
-                  width: 60,
-                  height: 80,
+                  width: 72,
+                  height: 96,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 16),
               ],
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        SourceBadge(source: item.sid.source),
+                        if (item.mediaKind.isVideo) const _VideoMark(),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     Text(
                       item.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
+                      style: theme.textTheme.titleMedium,
                     ),
                     if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       Text(
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall,
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    SourceBadge(source: item.sid.source),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              if (item.mediaKind.isVideo)
-                const _VideoMark()
-              else
-                const Icon(Icons.chevron_right, size: 20),
             ],
           ),
         ),

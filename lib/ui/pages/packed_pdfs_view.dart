@@ -7,6 +7,9 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/press_row.dart';
+
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:path/path.dart' as p;
 
@@ -326,10 +329,10 @@ class _PackedTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final date = _formatDate(item.createdAt);
 
-    return Card(
+    return PressRow(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.zero,
         onTap: sharing ? null : onTap,
         onLongPress: onLongPress,
         child: Padding(
@@ -340,7 +343,7 @@ class _PackedTile extends StatelessWidget {
                 width: 46,
                 height: 58,
                 decoration: BoxDecoration(
-                  color: scheme.errorContainer,
+                  color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: sharing
@@ -349,8 +352,8 @@ class _PackedTile extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Icon(
-                        Icons.picture_as_pdf,
-                        color: scheme.onErrorContainer,
+                        Icons.picture_as_pdf_outlined,
+                        color: scheme.onPrimaryContainer,
                         size: 28,
                       ),
               ),

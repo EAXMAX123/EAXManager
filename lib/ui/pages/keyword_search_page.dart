@@ -6,6 +6,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/source_filter.dart';
+
 import '../../jm/jm_exception.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
@@ -186,49 +188,29 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
             child: TextField(
               controller: _controller,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _run(),
               decoration: InputDecoration(
-                hintText: '搜索本子 / 作者 / 标签',
+                hintText: '搜索作品、作者或标签',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
-                  icon: const Icon(Icons.arrow_forward),
+                  icon: const Icon(Icons.arrow_circle_right_rounded, size: 30),
                   onPressed: () => _run(),
                 ),
               ),
             ),
           ),
-          _sourceChips(),
-          Expanded(child: _buildBody()),
-        ],
-      ),
-    );
-  }
-
-  Widget _sourceChips() {
-    final selected = AppServices.I.settings.value.enabledSources;
-
-    return SizedBox(
-      height: 42,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: [
-          for (final source in AppServices.I.sources.all)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: FilterChip(
-                avatar: selected.contains(source.key)
-                    ? null
-                    : const Icon(Icons.add, size: 16),
-                label: Text(source.name),
-                selected: selected.contains(source.key),
-                onSelected: (on) => _toggleSource(source.key, on),
-              ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: SourceFilter(onToggle: _toggleSource),
             ),
+          ),
+          Expanded(child: _buildBody()),
         ],
       ),
     );

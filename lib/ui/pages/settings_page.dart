@@ -31,9 +31,11 @@ class _SettingsPageState extends State<SettingsPage>
   final TextEditingController _rule34Key = TextEditingController();
   final TextEditingController _sharePassword = TextEditingController();
 
+  int _group = 0;
   bool _storageGranted = false;
 
   static const _presetColors = <int>[
+    AppSettings.defaultThemeSeed,
     0xFFE91E63,
     0xFF7C4DFF,
     0xFF2196F3,
@@ -97,13 +99,20 @@ class _SettingsPageState extends State<SettingsPage>
     return ValueListenableBuilder<AppSettings>(
       valueListenable: AppServices.I.settings,
       builder: (context, s, _) {
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            _section('下载与存储'),
+        const titles = ['下载与存储', '网络与图站', '阅读与分享', '通知与追更', '外观', '账号', '更新'];
+        final sections = <List<Widget>>[
+          <Widget>[
             ValueListenableBuilder<String>(
               valueListenable: AppServices.I.rootDir,
-              builder: (context, root, _) => Column(
+              builder: (context, root, _) => ExpansionTile(
+                key: const PageStorageKey('download-folders'),
+                leading: const Icon(Icons.folder_open_outlined),
+                title: const Text('各来源下载目录'),
+                subtitle: Text(
+                  root.isEmpty ? '按来源选择保存位置' : root,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 children: [
                   _dirTile(
                     title: 'JM 下载目录',
@@ -168,8 +177,8 @@ class _SettingsPageState extends State<SettingsPage>
               leading: const Icon(Icons.manage_search),
               title: const Text('重新扫描本地文件'),
               subtitle: const Text(
-                '和磁盘对一遍账：本地有图的挂回书架，'
-                '记录说已下载、文件其实已经没了的就把标记清掉',
+                '将本地作品恢复到书架，'
+                '清除已丢失文件的下载标记。',
               ),
               isThreeLine: true,
               onTap: () async {
@@ -271,8 +280,8 @@ class _SettingsPageState extends State<SettingsPage>
                 if (mounted) setState(() {});
               },
             ),
-
-            _section('网络与图站'),
+          ],
+          <Widget>[
             _tile(
               icon: Icons.vpn_lock_outlined,
               title: '代理地址',
@@ -497,8 +506,8 @@ class _SettingsPageState extends State<SettingsPage>
                 ),
               ],
             ),
-
-            _section('阅读与分享'),
+          ],
+          <Widget>[
             // 电脑上没有音量键，翻页用方向键 / 空格（见阅读器里的说明）
             if (!PlatformService.isDesktop)
               SwitchListTile(
@@ -557,8 +566,8 @@ class _SettingsPageState extends State<SettingsPage>
                   ),
                 ),
               ),
-
-            _section('通知与追更'),
+          ],
+          <Widget>[
             ListTile(
               leading: const Icon(Icons.notifications_outlined),
               title: const Text('通知权限'),
@@ -614,8 +623,8 @@ class _SettingsPageState extends State<SettingsPage>
                 );
               },
             ),
-
-            _section('外观'),
+          ],
+          <Widget>[
             _tile(
               icon: Icons.brightness_6_outlined,
               title: '主题模式',
@@ -636,33 +645,42 @@ class _SettingsPageState extends State<SettingsPage>
                 showSelectedIcon: false,
               ),
             ),
-            _tile(
-              icon: Icons.palette_outlined,
-              title: '主题色',
-              subtitle: '点击切换',
-              trailing: Wrap(
-                spacing: 6,
-                children: _presetColors
-                    .map(
-                      (c) => GestureDetector(
-                        onTap: () => _update(s.copyWith(themeSeed: c)),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: Color(c),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: s.themeSeed == c
-                                  ? Theme.of(context).colorScheme.onSurface
-                                  : Colors.transparent,
-                              width: 2,
-                            ),
-                          ),
+            const ListTile(
+              leading: Icon(Icons.palette_outlined),
+              title: Text('主题色'),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                children: [
+                  for (final c in _presetColors)
+                    Semantics(
+                      selected: s.themeSeed == c,
+                      child: IconButton(
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        tooltip: const [
+                          '钴蓝',
+                          '玫红',
+                          '紫色',
+                          '天蓝',
+                          '青绿',
+                          '草绿',
+                          '橙色',
+                          '棕色',
+                          '蓝灰',
+                        ][_presetColors.indexOf(c)],
+                        onPressed: () => _update(s.copyWith(themeSeed: c)),
+                        icon: Icon(
+                          s.themeSeed == c ? Icons.check_circle : Icons.circle,
+                          color: Color(c),
+                          size: 26,
                         ),
                       ),
-                    )
-                    .toList(),
+                    ),
+                ],
               ),
             ),
             _tile(
@@ -707,8 +725,8 @@ class _SettingsPageState extends State<SettingsPage>
                 ],
               ),
             ),
-
-            _section('账号'),
+          ],
+          <Widget>[
             ValueListenableBuilder<String>(
               valueListenable: AppServices.I.account,
               builder: (context, account, _) => ListTile(
@@ -790,8 +808,8 @@ class _SettingsPageState extends State<SettingsPage>
               value: s.ehUseEx,
               onChanged: AppServices.I.setEhUseEx,
             ),
-
-            _section('更新'),
+          ],
+          <Widget>[
             SwitchListTile(
               secondary: const Icon(Icons.system_update_alt),
               title: const Text('启动时检查新版本'),
@@ -828,6 +846,72 @@ class _SettingsPageState extends State<SettingsPage>
               },
             ),
           ],
+        ];
+        final panel = ListView(
+          key: PageStorageKey('settings-$_group'),
+          padding: const EdgeInsets.only(bottom: 32, top: 8),
+          children: sections[_group],
+        );
+        void select(int i) {
+          FocusScope.of(context).unfocus();
+          setState(() => _group = i);
+        }
+
+        return LayoutBuilder(
+          builder: (context, box) {
+            if (box.maxWidth >= 760) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 192,
+                    child: ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        for (int i = 0; i < titles.length; i++)
+                          ListTile(
+                            selected: i == _group,
+                            selectedTileColor: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            title: Text(titles[i]),
+                            onTap: () => select(i),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: panel),
+                ],
+              );
+            }
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      isExpanded: true,
+                      value: _group,
+                      icon: const Icon(Icons.expand_more),
+                      style: Theme.of(context).textTheme.titleMedium,
+                      items: [
+                        for (int i = 0; i < titles.length; i++)
+                          DropdownMenuItem(value: i, child: Text(titles[i])),
+                      ],
+                      onChanged: (i) {
+                        if (i != null) select(i);
+                      },
+                    ),
+                  ),
+                ),
+                Expanded(child: panel),
+              ],
+            );
+          },
         );
       },
     );
@@ -986,29 +1070,35 @@ class _SettingsPageState extends State<SettingsPage>
     return (name, secret);
   }
 
-  Widget _section(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-    child: Text(
-      title,
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-    ),
-  );
-
   Widget _tile({
     required IconData icon,
     required String title,
     String? subtitle,
     Widget? trailing,
-  }) => ListTile(
-    leading: Icon(icon),
-    title: Text(title),
-    subtitle: subtitle == null ? null : Text(subtitle),
-    trailing: trailing,
-  );
+  }) {
+    final stack =
+        trailing != null &&
+        trailing is! IconButton &&
+        (MediaQuery.sizeOf(context).width < 480 ||
+            MediaQuery.textScalerOf(context).scale(14) > 18);
+    final tile = ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: stack ? null : trailing,
+    );
+    if (!stack) return tile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        tile,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: trailing,
+        ),
+      ],
+    );
+  }
 
   /// 一个源的下载目录设置
   ///
@@ -1061,7 +1151,13 @@ class _SettingsPageState extends State<SettingsPage>
     required ValueChanged<double> onChanged,
   }) => ListTile(
     leading: Icon(icon),
-    title: Text(title),
+    title: Row(
+      children: [
+        Expanded(child: Text(title)),
+        const SizedBox(width: 8),
+        Text(label, style: Theme.of(context).textTheme.titleMedium),
+      ],
+    ),
     subtitle: Slider(
       value: value.clamp(min, max),
       min: min,

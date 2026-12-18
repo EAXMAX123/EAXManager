@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -19,6 +19,7 @@ import 'widgets/changelog_dialog.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/mascot_navigation_bar.dart';
 import 'widgets/retained_tabs.dart';
+
 import 'widgets/update_download_dialog.dart';
 
 class JmReaderApp extends StatelessWidget {
@@ -48,6 +49,7 @@ class JmReaderApp extends StatelessWidget {
           ),
           home: AppTheme.backgroundDecor(
             imagePath: settings.backgroundColor,
+
             // 电脑上套一层自绘标题栏（最小化/最大化/关闭），手机不需要
             child: PlatformService.isDesktop
                 ? const DesktopWindowFrame(child: RootShell())
@@ -258,7 +260,9 @@ class _RootShellState extends State<RootShell> {
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1360),
+                        constraints: BoxConstraints(
+                          maxWidth: _index == 0 || _index == 1 ? 1240 : 880,
+                        ),
                         child: content,
                       ),
                     ),
@@ -274,20 +278,15 @@ class _RootShellState extends State<RootShell> {
     return Scaffold(
       backgroundColor: hasImage ? Colors.transparent : null,
       appBar: AppBar(
-        title: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 160),
-          child: Text(_titles[_index], key: ValueKey(_index)),
-        ),
+        title: _pageTitle(context),
+
         backgroundColor: hasImage ? Colors.transparent : null,
-        // 标题压小、贴左上角，给下方的 TabBar / 内容让出空间
-        toolbarHeight: 48,
-        titleSpacing: 12,
+        toolbarHeight: 62,
+        titleSpacing: 20,
         centerTitle: false,
         titleTextStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+          fontSize: 24,
+          fontWeight: FontWeight.w700,
           color: Theme.of(context).colorScheme.onSurface,
         ),
       ),
@@ -299,28 +298,22 @@ class _RootShellState extends State<RootShell> {
     );
   }
 
-  /// 电脑端顶栏：左边是当前页标题
+  /// 电脑端顶栏：左边是当前页标题，右边还是那颗求赞助
   Widget _desktopHeader(BuildContext context, bool hasImage) {
     final theme = Theme.of(context);
     return Container(
-      height: 54,
+      height: 72,
       color: hasImage
           ? theme.colorScheme.surface.withValues(alpha: 0.88)
           : null,
       padding: const EdgeInsets.only(left: 20, right: 14),
       child: Row(
         children: [
-          AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 160),
-            child: Text(
-              _titles[_index],
-              key: ValueKey(_index),
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
+          _pageTitle(
+            context,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const Spacer(),
@@ -346,6 +339,30 @@ class _RootShellState extends State<RootShell> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _pageTitle(BuildContext context, {TextStyle? style}) {
+    final title = Text(
+      _titles[_index],
+      key: ValueKey(_index),
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return title;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 150),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          for (final child in previous) ExcludeSemantics(child: child),
+          ?current,
+        ],
+      ),
+      child: title,
     );
   }
 }

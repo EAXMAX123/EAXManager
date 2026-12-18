@@ -39,7 +39,9 @@ class ChangelogDialog extends StatelessWidget {
                 height: 38,
                 decoration: BoxDecoration(
                   color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  border: Border(
+                    left: BorderSide(width: 4, color: scheme.tertiary),
+                  ),
                 ),
                 child: Icon(
                   Icons.auto_stories_rounded,

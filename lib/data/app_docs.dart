@@ -34,6 +34,12 @@ class Changelog {
 
   static const List<ChangeEntry> _mobileEntries = [
     ChangeEntry(
+      version: '1.8.5',
+      date: '2026-12-18',
+      summary: '新版发现、书架、下载和设置界面',
+      features: ['搜索来源可多选，书架按窗口宽度排列封面，下载任务可按状态筛选，设置分为七组。'],
+    ),
+    ChangeEntry(
       version: '1.8.4',
       date: '2026-12-12',
       summary: '新增绅士漫画、JM 备用线路和官方更新包校验',
@@ -355,6 +361,12 @@ class Changelog {
   static List<ChangeEntry> get entries => _buildVersion.isEmpty
       ? _mobileEntries
       : [
+          ChangeEntry(
+            version: '1.3.4',
+            date: '2026-12-18',
+            summary: '新版发现、书架、下载和设置界面',
+            features: ['搜索来源可多选，书架按窗口宽度排列封面，下载任务可按状态筛选，设置分为七组。'],
+          ),
           ChangeEntry(
             version: '1.3.3',
             date: '2026-12-12',

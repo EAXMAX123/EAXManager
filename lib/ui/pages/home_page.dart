@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/source_filter.dart';
+
 import '../../data/search_history_store.dart';
 import '../../jm/jm_constants.dart';
 import '../../jm/jm_exception.dart';
@@ -58,7 +60,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _onSearchFocusChanged() {
-    if (mounted && _history.isNotEmpty) setState(() {});
+    if (mounted) setState(() {});
   }
 
   Future<void> _updateHistory(Future<List<String>> Function() load) async {
@@ -148,72 +150,126 @@ class _HomePageState extends State<HomePage>
   // ==================== 搜索 ====================
 
   Widget _buildSearchTab() {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-          child: TextField(
-            controller: _searchController,
-            focusNode: _searchFocus,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _submitSearch(),
-            onTapOutside: (_) => _searchFocus.unfocus(),
-            decoration: InputDecoration(
-              hintText: '搜索本子 / 作者 / 标签',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                icon: const Icon(Icons.arrow_forward),
-                onPressed: _submitSearch,
-              ),
+    final idle =
+        !_searchFeed.initialized &&
+        !_searchFeed.loading &&
+        _searchFeed.error == null &&
+        !_searchFocus.hasFocus &&
+        _searchController.text.isEmpty;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final landing = idle && box.maxHeight > 350;
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: landing ? 660 : double.infinity,
             ),
-          ),
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => Listener(
-              behavior: HitTestBehavior.opaque,
-              child: Stack(
-                children: [
-                  Column(
-                    children: [
-                      _modeChips(),
-                      _sourceChips(),
-                      Expanded(
-                        child: _buildList(
-                          feed: _searchFeed,
-                          tab: 0,
-                          onRefresh: () => _doSearch(),
-                          onLoadMore: () =>
-                              _doSearch(page: _searchFeed.page + 1),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: landing ? box.maxHeight * .40 : 0,
+                  child: landing ? const MascotEmptyState(message: '') : null,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _submitSearch(),
+                    onTapOutside: (_) => _searchFocus.unfocus(),
+                    decoration: InputDecoration(
+                      hintText: '搜索作品、作者或标签',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(
+                        tooltip: '搜索',
+                        icon: const Icon(
+                          Icons.arrow_circle_right_rounded,
+                          size: 30,
                         ),
-                      ),
-                    ],
-                  ),
-                  if (_showHistory)
-                    Positioned(
-                      left: 16,
-                      right: 16,
-                      top: 0,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: constraints.maxHeight,
-                        ),
-                        child: _buildHistoryList(),
+                        onPressed: _submitSearch,
                       ),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Listener(
+                      behavior: HitTestBehavior.opaque,
+                      child: Stack(
+                        children: [
+                          Column(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight.clamp(
+                                    0.0,
+                                    96.0,
+                                  ),
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 12,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(child: _modeChips()),
+                                            SourceFilter(
+                                              onToggle: _toggleSource,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: landing
+                                    ? const SizedBox.shrink()
+                                    : _buildList(
+                                        feed: _searchFeed,
+                                        tab: 0,
+                                        onRefresh: () => _doSearch(),
+                                        onLoadMore: () => _doSearch(
+                                          page: _searchFeed.page + 1,
+                                        ),
+                                      ),
+                              ),
+                            ],
+                          ),
+                          if (_showHistory)
+                            Positioned(
+                              left: 16,
+                              right: 16,
+                              top: 0,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight,
+                                ),
+                                child: _buildHistoryList(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
   Widget _buildHistoryList() {
     return TextFieldTapRegion(
       child: Material(
-        elevation: 4,
+        elevation: 2,
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
@@ -250,7 +306,7 @@ class _HomePageState extends State<HomePage>
   /// 搜索模式：综合 / 作品 / 作者 / 标签 / 登场角色
   Widget _modeChips() {
     return SizedBox(
-      height: 42,
+      height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -258,13 +314,35 @@ class _HomePageState extends State<HomePage>
             .map(
               (e) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ChoiceChip(
-                  label: Text(e.value),
+                child: Semantics(
                   selected: _mode == e.key,
-                  onSelected: (_) {
-                    _searchFocus.unfocus();
-                    setState(() => _mode = e.key);
-                  },
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      _searchFocus.unfocus();
+                      setState(() => _mode = e.key);
+                    },
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          e.value,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontSize: 13,
+                                fontWeight: _mode == e.key
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                                color: _mode == e.key
+                                    ? Theme.of(context).colorScheme.onSurface
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             )
@@ -273,33 +351,7 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 搜索源：JM / 哔咔 / EH，可多选，多选时结果合并
-  Widget _sourceChips() {
-    final selected = AppServices.I.settings.value.enabledSources;
-
-    return SizedBox(
-      height: 42,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: [
-          for (final source in AppServices.I.sources.all)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: FilterChip(
-                avatar: selected.contains(source.key)
-                    ? null
-                    : const Icon(Icons.add, size: 16),
-                label: Text(source.name),
-                selected: selected.contains(source.key),
-                onSelected: (on) => _toggleSource(source.key, on),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
+  /// 搜索源可多选，合并展示各站结果。
   Future<void> _toggleSource(String key, bool on) async {
     _searchFocus.unfocus();
     final next = [...AppServices.I.settings.value.enabledSources];
@@ -598,7 +650,7 @@ class _HomePageState extends State<HomePage>
     required ValueChanged<String> onSelected,
   }) {
     return SizedBox(
-      height: 42,
+      height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),

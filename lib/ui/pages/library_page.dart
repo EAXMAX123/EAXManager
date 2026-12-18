@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/press_row.dart';
+
 import '../../data/app_database.dart';
 import '../../jm/jm_storage.dart';
 import '../../services/local_library.dart';
@@ -393,33 +395,13 @@ class _LibraryPageState extends State<LibraryPage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // 「已下载 / 追更」这一条做得扁一点，
-        // 高度省下来给下面的漫画列表。
-        MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.15,
-          child: SizedBox(
-            height: 34,
-            child: TabBar(
-              controller: _tabs,
-              dividerColor: Colors.transparent,
-              indicatorSize: TabBarIndicatorSize.label,
-              indicatorWeight: 2.5,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 12),
-              labelStyle: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-              unselectedLabelStyle: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-              tabs: const [
-                Tab(height: 34, text: '已下载'),
-                Tab(height: 34, text: '已打包'),
-                Tab(height: 34, text: '追更'),
-              ],
-            ),
-          ),
+        TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: '已下载'),
+            Tab(text: '已打包'),
+            Tab(text: '追更'),
+          ],
         ),
         Expanded(
           child: TabBarView(
@@ -438,22 +420,22 @@ class _LibraryPageState extends State<LibraryPage>
   /// 分类筛选条：全部 + 各个分类 + 新建
   Widget _categoryBar() {
     final scheme = Theme.of(context).colorScheme;
-    const labelStyle = TextStyle(fontSize: 13);
-    const density = VisualDensity.compact;
+
+    const density = VisualDensity.standard;
 
     return SizedBox(
-      height: 38,
+      height: 50,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
         children: [
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
               label: const Text('全部'),
-              labelStyle: labelStyle,
+
               visualDensity: density,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              materialTapTargetSize: MaterialTapTargetSize.padded,
               selected: _categoryId == null,
               onSelected: (_) => setState(() => _categoryId = null),
             ),
@@ -466,9 +448,9 @@ class _LibraryPageState extends State<LibraryPage>
                   '${category.name}'
                   '（${_categoryAlbums[category.id]?.length ?? 0}）',
                 ),
-                labelStyle: labelStyle,
+
                 visualDensity: density,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
                 selected: _categoryId == category.id,
                 onSelected: (_) => setState(() => _categoryId = category.id),
               ),
@@ -476,9 +458,9 @@ class _LibraryPageState extends State<LibraryPage>
           ActionChip(
             avatar: Icon(Icons.add, size: 15, color: scheme.primary),
             label: const Text('新建分类'),
-            labelStyle: labelStyle,
+
             visualDensity: density,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            materialTapTargetSize: MaterialTapTargetSize.padded,
             onPressed: _createCategory,
           ),
           Padding(
@@ -486,9 +468,9 @@ class _LibraryPageState extends State<LibraryPage>
             child: ActionChip(
               avatar: Icon(Icons.sort, size: 15, color: scheme.primary),
               label: Text('排序：${_sortLabels[_sortMode] ?? '最近阅读'}'),
-              labelStyle: labelStyle,
+
               visualDensity: density,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              materialTapTargetSize: MaterialTapTargetSize.padded,
               onPressed: _pickSort,
             ),
           ),
@@ -561,13 +543,13 @@ class _LibraryPageState extends State<LibraryPage>
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
           child: TextField(
             controller: _search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               isDense: true,
-              hintText: '搜索书架 · 名称 / 作者 / ID',
+              hintText: '搜索书架',
               hintStyle: const TextStyle(fontSize: 14),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
@@ -576,11 +558,11 @@ class _LibraryPageState extends State<LibraryPage>
               prefixIcon: const Icon(Icons.search, size: 20),
               prefixIconConstraints: const BoxConstraints(
                 minWidth: 38,
-                minHeight: 32,
+                minHeight: 48,
               ),
               suffixIconConstraints: const BoxConstraints(
                 minWidth: 38,
-                minHeight: 32,
+                minHeight: 48,
               ),
               suffixIcon: _search.text.isEmpty
                   ? null
@@ -607,74 +589,116 @@ class _LibraryPageState extends State<LibraryPage>
                   ? ShelfFilter.latestRead(items)
                   : null;
 
-              return RefreshIndicator(
-                onRefresh: () async {
-                  if (_needsSizes) await _ensureSizes(force: true);
-                  await AppServices.I.reloadLibrary();
-                  await _loadCategories();
-                },
-                child: ListView.builder(
-                  key: const PageStorageKey('local-bookshelf'),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: sorted.length + (resume == null ? 0 : 1),
-                  itemBuilder: (context, index) {
-                    if (resume != null && index == 0) {
-                      return Card(
-                        color: Theme.of(context).colorScheme.secondaryContainer,
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 8,
-                          ),
-                          leading: const Icon(
-                            Icons.play_circle_outline,
-                            size: 32,
-                          ),
-                          title: const Text('继续阅读'),
-                          subtitle: Text(
-                            '${resume.title}\n第 ${resume.lastChapter} 话 · 第 ${resume.lastPage} 页',
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => _openItem(resume),
-                        ),
+              return LayoutBuilder(
+                builder: (context, box) {
+                  final scale =
+                      (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+                        1.0,
+                        4.0,
                       );
-                    }
-                    final item = sorted[index - (resume == null ? 0 : 1)];
-                    return Card(
-                      child: _LibraryTile(
-                        item: item,
-                        coverUrl: item.coverUrl,
-                        headers:
-                            AppServices.I.sources
-                                .of(item.source)
-                                ?.imageHeaders ??
-                            const {},
-                        localCover: _localCover(item),
-                        sizeText: _needsSizes
-                            ? ShelfSizes.formatBytes(_sizeOf(item))
-                            : '',
-                        onTap: () {
-                          _openItem(item);
-                        },
-                        onLongPress: () => _remove(item),
-                        onOpenDetail: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  DetailPage(sid: item.sid, title: item.title),
-                            ),
-                          );
-                          if (!mounted) return;
-                          await AppServices.I.reloadLibrary();
-                          await _loadCategories();
-                        },
-                      ),
+                  final grid =
+                      AppServices.I.settings.value.showCoverInList &&
+                      box.maxWidth >= 310 &&
+                      scale < 1.55;
+                  final columns = ((box.maxWidth - 24) / (148 * scale))
+                      .floor()
+                      .clamp(2, 6);
+                  final width =
+                      (box.maxWidth - 40 - 16 * (columns - 1)) / columns;
+                  Widget tile(BuildContext context, int index) {
+                    final item = sorted[index];
+                    final entry = _LibraryTile(
+                      grid: grid,
+                      item: item,
+                      coverUrl: item.coverUrl,
+                      headers:
+                          AppServices.I.sources.of(item.source)?.imageHeaders ??
+                          const {},
+                      localCover: _localCover(item),
+                      sizeText: _needsSizes
+                          ? ShelfSizes.formatBytes(_sizeOf(item))
+                          : '',
+                      onTap: () {
+                        _openItem(item);
+                      },
+                      onLongPress: () => _remove(item),
+                      onOpenDetail: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                DetailPage(sid: item.sid, title: item.title),
+                          ),
+                        );
+                        if (!mounted) return;
+                        await AppServices.I.reloadLibrary();
+                        await _loadCategories();
+                      },
                     );
-                  },
-                ),
+                    return grid ? entry : PressRow(child: entry);
+                  }
+
+                  return RefreshIndicator(
+                    onRefresh: () async {
+                      if (_needsSizes) await _ensureSizes(force: true);
+                      await AppServices.I.reloadLibrary();
+                      await _loadCategories();
+                    },
+
+                    child: CustomScrollView(
+                      key: const PageStorageKey('local-bookshelf'),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        if (resume != null)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                              child: Material(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(14),
+                                child: ListTile(
+                                  leading: const Icon(
+                                    Icons.play_circle_outline,
+                                  ),
+                                  title: Text(
+                                    resume.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    '继续阅读 · 第 ${resume.lastChapter} 话 · 第 ${resume.lastPage} 页',
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => _openItem(resume),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (grid)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                            sliver: SliverGrid.builder(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    crossAxisSpacing: 16,
+                                    mainAxisSpacing: 16,
+                                    mainAxisExtent: width * 1.32 + 100 * scale,
+                                  ),
+                              itemCount: sorted.length,
+                              itemBuilder: tile,
+                            ),
+                          )
+                        else
+                          SliverList.builder(
+                            itemCount: sorted.length,
+                            itemBuilder: tile,
+                          ),
+                      ],
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -685,7 +709,9 @@ class _LibraryPageState extends State<LibraryPage>
 }
 
 class _LibraryTile extends StatelessWidget {
+  final bool grid;
   const _LibraryTile({
+    required this.grid,
     required this.item,
     required this.coverUrl,
     required this.headers,
@@ -712,11 +738,71 @@ class _LibraryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
+    if (grid) {
+      return LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          return InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            borderRadius: BorderRadius.circular(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AlbumCover(
+                  albumId: item.albumId,
+                  coverUrl: coverUrl,
+                  httpHeaders: headers,
+                  localPath: localCover,
+                  width: w,
+                  height: w * 1.32,
+                  radius: 10,
+                  fallbackTitle: item.title,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Text(
+                  [
+                    item.author,
+                    sourceName(item.source),
+                  ].where((v) => v.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${item.downloaded}/${item.chapterCount} 话${sizeText.isEmpty ? '' : ' · $sizeText'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '详情',
+                      onPressed: onOpenDetail,
+                      icon: const Icon(Icons.more_horiz, size: 20),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
             AlbumCover(
@@ -733,19 +819,13 @@ class _LibraryTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      SourceBadge(source: item.source),
-                    ],
+                  SourceBadge(source: item.source),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -772,10 +852,10 @@ class _LibraryTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.zero,
                           child: LinearProgressIndicator(
                             value: item.progress,
-                            minHeight: 6,
+                            minHeight: 4,
                             backgroundColor: scheme.surfaceContainerHighest,
                           ),
                         ),

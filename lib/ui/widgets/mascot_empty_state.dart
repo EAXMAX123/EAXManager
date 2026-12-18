@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/settings_store.dart';
+import '../../state/app_services.dart';
 import '../theme.dart';
 import 'mascot_actor.dart';
 
@@ -17,11 +19,21 @@ class _MascotEmptyStateState extends State<MascotEmptyState> {
 
   @override
   Widget build(BuildContext context) {
-    const assetDir = AppTheme.navigationAssetDir;
+    return ValueListenableBuilder<AppSettings>(
+      valueListenable: AppServices.I.settings,
+      builder: (context, settings, _) => _buildState(context, settings),
+    );
+  }
+
+  Widget _buildState(BuildContext context, AppSettings settings) {
+    final assetDir = AppTheme.navigationAssetDir;
     return LayoutBuilder(
       builder: (context, constraints) {
         final pictureSize = (constraints.maxHeight * 0.48).clamp(48.0, 112.0);
-        return Center(
+        return Align(
+          alignment: widget.message.isEmpty
+              ? Alignment.bottomCenter
+              : Alignment.center,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -45,14 +57,15 @@ class _MascotEmptyStateState extends State<MascotEmptyState> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  widget.message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                if (widget.message.isNotEmpty) const SizedBox(height: 12),
+                if (widget.message.isNotEmpty)
+                  Text(
+                    widget.message,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
           ),

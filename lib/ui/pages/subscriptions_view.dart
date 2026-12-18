@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/press_row.dart';
+
 import '../../data/app_database.dart';
 import '../../services/subscription_service.dart';
 import '../../state/app_services.dart';
@@ -105,7 +107,7 @@ class _SubscriptionsViewState extends State<SubscriptionsView> {
           Expanded(
             child: Text(
               items.isEmpty
-                  ? '还没有追更任何本子'
+                  ? '暂无追更'
                   : '共 ${items.length} 本，后台每 ${_intervalText()} 检查一次',
               style: TextStyle(fontSize: 12, color: scheme.outline),
             ),
@@ -167,45 +169,50 @@ class _SubscriptionsViewState extends State<SubscriptionsView> {
         final item = items[index];
         final fresh = _updates[item.sid.key] ?? 0;
 
-        return ListTile(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => DetailPage(sid: item.sid, title: item.title),
-            ),
-          ),
-          onLongPress: () => _remove(item),
-          leading: AlbumCover(
-            albumId: item.albumId,
-            coverUrl: _coverUrl(item),
-            httpHeaders:
-                AppServices.I.sources.of(item.source)?.imageHeaders ?? const {},
-          ),
-          title: Row(
-            children: [
-              Flexible(
-                child: Text(
-                  item.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+        return PressRow(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DetailPage(sid: item.sid, title: item.title),
               ),
-              const SizedBox(width: 6),
-              SourceBadge(source: item.source),
-            ],
-          ),
-          subtitle: Text(
-            fresh > 0 ? '有新章节：+$fresh 话' : '已追 ${item.knownChapters} 话',
-            style: TextStyle(
-              fontSize: 12,
-              color: fresh > 0
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.outline,
             ),
-          ),
-          trailing: IconButton(
-            icon: const Icon(Icons.notifications_off_outlined),
-            tooltip: '取消追更',
-            onPressed: () => _remove(item),
+            onLongPress: () => _remove(item),
+            leading: AlbumCover(
+              albumId: item.albumId,
+              coverUrl: _coverUrl(item),
+              httpHeaders:
+                  AppServices.I.sources.of(item.source)?.imageHeaders ??
+                  const {},
+            ),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SourceBadge(source: item.source),
+              ],
+            ),
+            subtitle: Text(
+              fresh > 0 ? '有新章节：+$fresh 话' : '已追 ${item.knownChapters} 话',
+              style: TextStyle(
+                fontSize: 12,
+                color: fresh > 0
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outline,
+              ),
+            ),
+            trailing: IconButton(
+              icon: const Icon(Icons.notifications_off_outlined),
+              tooltip: '取消追更',
+              onPressed: () => _remove(item),
+            ),
           ),
         );
       },

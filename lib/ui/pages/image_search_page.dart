@@ -6,6 +6,9 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/press_row.dart';
+
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/platform_service.dart';
@@ -185,13 +188,46 @@ class _ImageSearchPageState extends State<ImageSearchPage>
         if (_busy) _progressCard(),
         if (_fatal != null) _messageCard(_fatal!, isError: true),
         if (_report != null) ..._reportSection(_report!),
-        if (_picked == null && !_busy) _emptyHint(),
       ],
     );
   }
 
   Widget _pickCard() {
     final theme = Theme.of(context);
+    if (_picked == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 32, 20, 16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.image_search_outlined,
+                  size: 44,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: 16),
+                Text('查找图片出处', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 8),
+                Text('可用作品名或作者继续搜索', style: theme.textTheme.bodyMedium),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _busy || _picking ? null : _pick,
+                  icon: const Icon(Icons.photo_library_outlined, size: 20),
+                  label: const Text('选图并查询'),
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  '文字识别在本机进行。查询时可能将图片发送给 EH、SauceNAO、Google Lens 和已启用的 IQDB。',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 6),
@@ -254,7 +290,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.tonalIcon(
+                  child: FilledButton.icon(
                     onPressed: (_busy || _picking) ? null : _pick,
                     icon: const Icon(Icons.photo_library_outlined, size: 18),
                     label: const Text('选图并查询'),
@@ -522,7 +558,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
             match.similarity >= (match.engine == 'IQDB' ? 90 : _threshold));
     final keywords = match.keywords;
 
-    return Card(
+    return PressRow(
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -533,7 +569,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
                     width: 64,
                     height: 64,
@@ -621,7 +657,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
               runSpacing: 4,
               children: [
                 for (final keyword in keywords.take(2))
-                  FilledButton.tonalIcon(
+                  FilledButton.icon(
                     onPressed: () => _openKeywordSearch(keyword),
                     icon: const Icon(Icons.search, size: 18),
                     label: Text('用「${_short(keyword)}」搜'),
@@ -667,7 +703,7 @@ class _ImageSearchPageState extends State<ImageSearchPage>
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         text,
@@ -676,25 +712,6 @@ class _ImageSearchPageState extends State<ImageSearchPage>
           color: color,
           fontWeight: FontWeight.w600,
         ),
-      ),
-    );
-  }
-
-  Widget _emptyHint() {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
-      child: Column(
-        children: [
-          Icon(Icons.image_search, size: 48, color: theme.colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(
-            '查询完成后可打开出处，也可以用作品名或作者继续搜索。',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: theme.colorScheme.outline),
-          ),
-        ],
       ),
     );
   }

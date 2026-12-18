@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/settings_store.dart';
+import '../../state/app_services.dart';
 import '../theme.dart';
 import 'mascot_actor.dart';
 
@@ -30,36 +32,75 @@ class _MascotNavigationBarState extends State<MascotNavigationBar> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppSettings>(
+      valueListenable: AppServices.I.settings,
+      builder: (context, settings, _) => _buildBar(context, settings),
+    );
+  }
+
+  Widget _buildBar(BuildContext context, AppSettings settings) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    const assetDir = AppTheme.navigationAssetDir;
+    final assetDir = AppTheme.navigationAssetDir;
+    final indicatorAlignment = AlignmentDirectional(
+      -1 + 2 * widget.selectedIndex / (_destinations.length - 1),
+      0,
+    );
+    final indicator = FractionallySizedBox(
+      widthFactor: 1 / _destinations.length,
+      heightFactor: 1,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          key: const ValueKey('mascot-selection-indicator'),
+          width: 28,
+          height: 4,
+          child: ColoredBox(color: scheme.tertiary),
+        ),
+      ),
+    );
     return Material(
       color: scheme.surface.withValues(alpha: 0.96),
-      elevation: 3,
+      shape: Border(top: BorderSide(color: scheme.outlineVariant)),
       child: SafeArea(
         top: false,
         child: SizedBox(
           height: 46 + MediaQuery.textScalerOf(context).scale(14),
-          child: Row(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              for (var index = 0; index < _destinations.length; index++)
-                Expanded(
-                  child: _MascotDestination(
-                    key: ValueKey(_destinations[index].$2),
-                    label: _destinations[index].$1,
-                    role: MascotRole.values[index],
-                    activation: _activations[index],
-                    selected: widget.selectedIndex == index,
-                    reducedMotion: reducedMotion,
-                    colorScheme: scheme,
-                    assetDir: assetDir,
-                    onTap: () {
-                      setState(() => _activations[index]++);
-                      widget.onDestinationSelected(index);
-                    },
-                  ),
-                ),
+              IgnorePointer(
+                child: reducedMotion
+                    ? Align(alignment: indicatorAlignment, child: indicator)
+                    : AnimatedAlign(
+                        alignment: indicatorAlignment,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: indicator,
+                      ),
+              ),
+              Row(
+                children: [
+                  for (var index = 0; index < _destinations.length; index++)
+                    Expanded(
+                      child: _MascotDestination(
+                        key: ValueKey(_destinations[index].$2),
+                        label: _destinations[index].$1,
+                        role: MascotRole.values[index],
+                        activation: _activations[index],
+                        selected: widget.selectedIndex == index,
+                        reducedMotion: reducedMotion,
+                        colorScheme: scheme,
+                        assetDir: assetDir,
+                        onTap: () {
+                          setState(() => _activations[index]++);
+                          widget.onDestinationSelected(index);
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -96,9 +137,9 @@ class _MascotDestination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedColor = colorScheme.primaryContainer;
+    final selectedColor = colorScheme.tertiary;
     final labelColor = selected
-        ? colorScheme.onPrimaryContainer
+        ? colorScheme.onSurface
         : colorScheme.onSurfaceVariant;
     final duration = reducedMotion
         ? Duration.zero
@@ -113,7 +154,7 @@ class _MascotDestination extends StatelessWidget {
       // 名字本来就印在旁边，多余又碍眼
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.zero,
         child: AnimatedContainer(
           duration: duration,
           curve: Curves.easeOutCubic,
@@ -122,8 +163,10 @@ class _MascotDestination extends StatelessWidget {
               ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
               : const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
           decoration: BoxDecoration(
-            color: selected ? selectedColor : Colors.transparent,
-            borderRadius: BorderRadius.circular(horizontal ? 14 : 16),
+            color: selected && horizontal
+                ? selectedColor.withValues(alpha: .11)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
           ),
           child: horizontal
               ? _horizontalBody(context, labelColor, duration)
@@ -222,10 +265,17 @@ class _MascotNavigationRailState extends State<MascotNavigationRail> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppSettings>(
+      valueListenable: AppServices.I.settings,
+      builder: (context, settings, _) => _buildRail(context, settings),
+    );
+  }
+
+  Widget _buildRail(BuildContext context, AppSettings settings) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    const assetDir = AppTheme.navigationAssetDir;
+    final assetDir = AppTheme.navigationAssetDir;
 
     return Material(
       color: scheme.surface,
@@ -235,10 +285,20 @@ class _MascotNavigationRailState extends State<MascotNavigationRail> {
           width: MediaQuery.sizeOf(context).width < 1180
               ? 148
               : MascotNavigationRail.width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: ListView(
+            padding: const EdgeInsets.only(top: 24),
             children: [
-              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 12, 24),
+                child: Text(
+                  'EAX',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    letterSpacing: 2,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+
               for (var index = 0; index < _destinations.length; index++)
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -261,7 +321,6 @@ class _MascotNavigationRailState extends State<MascotNavigationRail> {
                     },
                   ),
                 ),
-              const Spacer(),
             ],
           ),
         ),

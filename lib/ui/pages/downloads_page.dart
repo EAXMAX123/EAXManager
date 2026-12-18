@@ -3,6 +3,10 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/press_row.dart';
+import '../theme.dart';
+import '../widgets/transfer_meter.dart';
+
 import '../../data/app_database.dart';
 import '../../state/app_services.dart';
 import '../../state/download_manager.dart';
@@ -18,6 +22,7 @@ class DownloadsPage extends StatefulWidget {
 
 class _DownloadsPageState extends State<DownloadsPage> {
   bool _active = true;
+  int _filter = 0;
 
   @override
   void didChangeDependencies() {
@@ -44,9 +49,21 @@ class _DownloadsPageState extends State<DownloadsPage> {
   @override
   Widget build(BuildContext context) {
     final manager = AppServices.I.downloads;
-    final tasks = manager.visibleTasks;
+    final all = manager.visibleTasks;
+    final tasks = all
+        .where(
+          (t) => switch (_filter) {
+            1 =>
+              t.status != DownloadStatus.done &&
+                  t.status != DownloadStatus.failed,
+            2 => t.status == DownloadStatus.done,
+            3 => t.status == DownloadStatus.failed,
+            _ => true,
+          },
+        )
+        .toList();
 
-    if (tasks.isEmpty) {
+    if (all.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -68,17 +85,38 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
     return Column(
       children: [
+        SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            children: [
+              for (final e in ['全部', '进行中', '已完成', '失败'].asMap().entries)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(e.value),
+                    selected: _filter == e.key,
+                    onSelected: (_) => setState(() => _filter = e.key),
+                  ),
+                ),
+            ],
+          ),
+        ),
         _header(manager),
         const Divider(height: 1),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.only(bottom: 24),
-            itemCount: tasks.length,
-            itemBuilder: (context, index) => Card(
-              key: ValueKey(tasks[index].id),
-              child: _TaskTile(task: tasks[index], manager: manager),
-            ),
-          ),
+          child: tasks.isEmpty
+              ? const Center(child: Text("没有符合条件的任务"))
+              : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: tasks.length,
+                  itemBuilder: (context, index) => PressRow(
+                    margin: const EdgeInsets.symmetric(horizontal: 20),
+                    key: ValueKey(tasks[index].id),
+                    child: _TaskTile(task: tasks[index], manager: manager),
+                  ),
+                ),
         ),
       ],
     );
@@ -95,10 +133,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
         children: [
           Expanded(
             child: Text(
-              active > 0
-                  ? '正在下载 $active 个章节，等待 $pending 个'
-                  : '空闲中，等待 $pending 个任务',
-              style: TextStyle(fontSize: 13, color: scheme.outline),
+              '下载中 $active   ·   等待 $pending',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
             ),
           ),
           TextButton(
@@ -137,7 +177,7 @@ class _TaskTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -157,7 +197,12 @@ class _TaskTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    SourceBadge(source: task.source),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.26,
+                      ),
+                      child: SourceBadge(source: task.source),
+                    ),
                   ],
                 ),
               ),
@@ -166,29 +211,32 @@ class _TaskTile extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            '第 ${task.chapterIndex} 话  ${task.chapterTitle}',
+            task.chapterTitle.trim().isEmpty ||
+                    task.chapterTitle.trim() == '第 ${task.chapterIndex} 话'
+                ? '第 ${task.chapterIndex} 话'
+                : '第 ${task.chapterIndex} 话 · ${task.chapterTitle}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: scheme.outline),
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: task.progress,
-              minHeight: 6,
-              backgroundColor: scheme.surfaceContainerHighest,
-              color: switch (task.status) {
-                DownloadStatus.failed => scheme.error,
-                DownloadStatus.done => Colors.green,
-                _ => scheme.primary,
-              },
+          if (task.status == DownloadStatus.running ||
+              task.status == DownloadStatus.paused)
+            TransferMeter(
+              progress: task.progress,
+              paused: task.status == DownloadStatus.paused,
             ),
-          ),
           const SizedBox(height: 4),
           Text(
             _statusText(),
-            style: TextStyle(fontSize: 11, color: scheme.outline),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: task.status == DownloadStatus.done
+                  ? AppTheme.success(context)
+                  : task.status == DownloadStatus.failed
+                  ? scheme.error
+                  : scheme.outline,
+            ),
           ),
         ],
       ),

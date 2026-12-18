@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppSettings {
+  static const defaultThemeSeed = 0xFF0A32FF;
   const AppSettings({
     this.downloadDir = '',
     this.picaDir = '',
@@ -29,7 +30,7 @@ class AppSettings {
     this.sharePdfPassword = '',
     this.showCoverInList = true,
     this.themeMode = 'system',
-    this.themeSeed = 0xFFE91E63,
+    this.themeSeed = defaultThemeSeed,
     this.backgroundColor = '',
     this.subscribeCheckInterval = 3600,
     this.autoCheckUpdate = true,
@@ -339,7 +340,7 @@ class AppSettings {
     sharePdfPassword: json['sharePdfPassword'] as String? ?? '',
     showCoverInList: json['showCoverInList'] as bool? ?? true,
     themeMode: json['themeMode'] as String? ?? 'system',
-    themeSeed: json['themeSeed'] as int? ?? 0xFFE91E63,
+    themeSeed: json['themeSeed'] as int? ?? defaultThemeSeed,
     backgroundColor: json['backgroundColor'] as String? ?? '',
     subscribeCheckInterval: json['subscribeCheckInterval'] as int? ?? 3600,
     autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
