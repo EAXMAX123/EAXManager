@@ -111,97 +111,39 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('empty assistant fits short areas and keeps message', (
+  testWidgets('empty view keeps the message without illustration', (
     tester,
   ) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: SizedBox(
-            height: 100,
-            child: MascotEmptyState(message: '输入关键词开始搜索'),
-          ),
+          body: SizedBox(height: 56, child: MascotEmptyState(message: '暂无内容')),
         ),
       ),
     );
-    expect(find.text('输入关键词开始搜索'), findsOneWidget);
-    await tester.tap(find.byType(InkResponse));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<MascotActor>(find.byType(MascotActor)).selected,
-      isTrue,
-    );
+    expect(find.text('暂无内容'), findsOneWidget);
+    expect(find.byType(MascotActor), findsNothing);
     expect(tester.takeException(), isNull);
   });
-
-  for (final reduced in [false, true]) {
-    testWidgets('empty assistant toggles and holds pose (reduced: $reduced)', (
-      tester,
-    ) async {
-      Widget app(String message) => MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(disableAnimations: reduced),
-          child: Scaffold(body: MascotEmptyState(message: message)),
-        ),
-      );
-      Future<void> verifyPose(bool selected) async {
-        await tester.pumpAndSettle();
-        await tester.pump(const Duration(seconds: 3));
-        final actor = tester.widget<MascotActor>(find.byType(MascotActor));
-        expect(actor.selected, selected);
-        expect(actor.activation, 0);
-        expect(
-          tester
-              .widget<Opacity>(
-                find.byKey(const ValueKey('mascot-discover-active')),
-              )
-              .opacity,
-          selected ? 1 : 0,
-        );
-        expect(tester.binding.transientCallbackCount, 0);
-      }
-
-      await tester.pumpWidget(app('输入关键词开始搜索'));
-      await verifyPose(false);
-      await tester.tap(find.byType(InkResponse));
-      await verifyPose(true);
-      await tester.pumpWidget(app('换个关键词试试'));
-      await verifyPose(true);
-      await tester.tap(find.byType(InkResponse));
-      await verifyPose(false);
-      for (var tap = 0; tap < 3; tap++) {
-        await tester.tap(find.byType(InkResponse));
-        await tester.pump(const Duration(milliseconds: 40));
-      }
-      await verifyPose(true);
-      await tester.pumpWidget(const SizedBox());
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('compact navigation retains a full tap target', (tester) async {
+  testWidgets('compact navigation preserves tap targets', (tester) async {
+    int selected = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           bottomNavigationBar: MascotNavigationBar(
             selectedIndex: 0,
-            onDestinationSelected: (_) {},
+            onDestinationSelected: (i) => selected = i,
           ),
         ),
       ),
     );
-    expect(tester.getSize(find.byType(MascotNavigationBar)).height, 60);
-    for (final actor in tester.widgetList<MascotActor>(
-      find.byType(MascotActor),
-    )) {
-      expect(actor.size, 34);
-    }
-    expect(
-      tester.getSize(find.byType(InkWell).first).height,
-      greaterThanOrEqualTo(48),
-    );
+    expect(find.byType(MascotActor), findsNothing);
+    final library = find.byKey(const ValueKey('library'));
+    expect(tester.getSize(library).height, greaterThanOrEqualTo(48));
+    await tester.tap(library);
+    await tester.pumpAndSettle();
+    expect(selected, 1);
   });
-
   testWidgets('render idle and active mascot contact sheet', (tester) async {
     tester.view.physicalSize = const Size(1000, 470);
     tester.view.devicePixelRatio = 1;

@@ -32,7 +32,7 @@ class ResponsiveAlbumList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    if (!Platform.isWindows && width < 900) return _list();
+    if (!Platform.isWindows && width < 900) return _list(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
@@ -43,7 +43,7 @@ class ResponsiveAlbumList extends StatelessWidget {
             (constraints.hasBoundedWidth ? constraints.maxWidth : width) -
             padding.resolve(Directionality.of(context)).horizontal;
         final columns = (available / (360 * scale)).floor().clamp(1, 4);
-        if (columns == 1) return _list();
+        if (columns == 1) return _list(context);
         return _grid(
           context,
           SliverGridDelegateWithFixedCrossAxisCount(
@@ -55,11 +55,13 @@ class ResponsiveAlbumList extends StatelessWidget {
     );
   }
 
-  Widget _list() {
+  Widget _list(BuildContext context) {
     final trailing = trailerBuilder;
     return ListView.builder(
       key: storageKey,
-      padding: padding,
+      padding: padding.add(
+        EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      ),
       physics: physics,
       itemCount: itemCount + (trailing == null ? 0 : 1),
       itemBuilder: (context, index) {
@@ -76,7 +78,9 @@ class ResponsiveAlbumList extends StatelessWidget {
       physics: physics,
       slivers: [
         SliverPadding(
-          padding: padding,
+          padding: padding.add(
+            EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+          ),
           sliver: SliverGrid.builder(
             gridDelegate: delegate,
             itemCount: itemCount,

@@ -177,10 +177,7 @@ class _DesktopWindowFrameState extends State<DesktopWindowFrame>
     final scheme = theme.colorScheme;
     return Container(
       height: DesktopWindowFrame.titleBarHeight,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-      ),
+      decoration: BoxDecoration(color: theme.scaffoldBackgroundColor),
       child: Row(
         children: [
           Expanded(
@@ -202,7 +199,7 @@ class _DesktopWindowFrameState extends State<DesktopWindowFrame>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w500,
                           color: scheme.onSurface.withValues(
                             alpha: _focused ? 0.9 : 0.55,
                           ),

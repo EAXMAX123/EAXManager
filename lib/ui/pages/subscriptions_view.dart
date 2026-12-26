@@ -163,7 +163,9 @@ class _SubscriptionsViewState extends State<SubscriptionsView> {
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(
+        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];

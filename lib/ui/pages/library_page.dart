@@ -5,6 +5,12 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../widgets/category_picker.dart';
+import '../widgets/surfaces.dart';
+import '../widgets/app_motion.dart';
 
 import '../widgets/press_row.dart';
 
@@ -31,7 +37,7 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final _tabs = SectionTabController(length: 3, vsync: this);
   final _search = TextEditingController();
   bool _active = true;
   String _downloadSignature = '';
@@ -72,11 +78,29 @@ class _LibraryPageState extends State<LibraryPage>
 
   /// 正在打开一本，防止连点两次推两个页面
   bool _opening = false;
+  bool _listMode = false;
+  bool _viewChosen = false;
+
+  Future<void> _restoreMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted && !_viewChosen && prefs.getBool('shelf_list') == true) {
+      setState(() => _listMode = true);
+    }
+  }
+
+  Future<void> _changeMode() async {
+    _viewChosen = true;
+    setState(() => _listMode = !_listMode);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('shelf_list', _listMode);
+  }
+
   DateTime _categoriesAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
+    unawaited(_restoreMode());
     AppServices.I.library.addListener(_refresh);
     AppServices.I.downloads.addListener(_onDownloadsChanged);
     _loadCategories();
@@ -112,6 +136,7 @@ class _LibraryPageState extends State<LibraryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tabs.reduceMotion = MediaQuery.disableAnimationsOf(context);
     final active = PageActivity.of(context);
     final becameActive = active && !_active;
     _active = active;
@@ -395,14 +420,7 @@ class _LibraryPageState extends State<LibraryPage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: '已下载'),
-            Tab(text: '已打包'),
-            Tab(text: '追更'),
-          ],
-        ),
+        SectionTabs(controller: _tabs, labels: const ['已下载', '已打包', '追更']),
         Expanded(
           child: TabBarView(
             controller: _tabs,
@@ -417,64 +435,172 @@ class _LibraryPageState extends State<LibraryPage>
     );
   }
 
-  /// 分类筛选条：全部 + 各个分类 + 新建
-  Widget _categoryBar() {
-    final scheme = Theme.of(context).colorScheme;
-
-    const density = VisualDensity.standard;
-
-    return SizedBox(
-      height: 50,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              label: const Text('全部'),
-
-              visualDensity: density,
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              selected: _categoryId == null,
-              onSelected: (_) => setState(() => _categoryId = null),
-            ),
-          ),
-          for (final category in _categories)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text(
-                  '${category.name}'
-                  '（${_categoryAlbums[category.id]?.length ?? 0}）',
+  Future<void> _showActions(BookshelfItem book) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) {
+        final t = Theme.of(ctx);
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Text(
+                    book.title,
+                    style: t.textTheme.titleMedium,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.book),
+                  title: const Text('打开作品'),
+                  onTap: () => Navigator.pop(ctx, 'open'),
+                ),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.info_circle),
+                  title: const Text('作品详情'),
+                  onTap: () => Navigator.pop(ctx, 'detail'),
+                ),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.folder),
+                  title: const Text('编辑分类'),
+                  onTap: () => Navigator.pop(ctx, 'category'),
+                ),
+                ListTile(
+                  leading: Icon(
+                    CupertinoIcons.trash,
+                    color: t.colorScheme.error,
+                  ),
+                  title: Text(
+                    '删除本地文件',
+                    style: TextStyle(color: t.colorScheme.error),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'delete'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'open':
+        await _openItem(book);
+      case 'detail':
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DetailPage(sid: book.sid, title: book.title),
+          ),
+        );
+        if (mounted) {
+          await AppServices.I.reloadLibrary();
+          await _loadCategories();
+        }
+      case 'category':
+        final ids = await CategoryPicker.show(context, sid: book.sid);
+        if (ids != null) await AppServices.I.dao.setCategoriesOf(book.sid, ids);
+        if (mounted) await _loadCategories();
+      case 'delete':
+        await _remove(book);
+    }
+  }
 
-                visualDensity: density,
-                materialTapTargetSize: MaterialTapTargetSize.padded,
-                selected: _categoryId == category.id,
-                onSelected: (_) => setState(() => _categoryId = category.id),
+  Widget _categoryBar() {
+    final c = Theme.of(context).colorScheme;
+    final label =
+        _categories.where((e) => e.id == _categoryId).firstOrNull?.name ?? '全部';
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final canGrid =
+              AppServices.I.settings.value.showCoverInList &&
+              box.maxWidth + 28 >= 310 &&
+              scale < 1.55;
+          return Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PopupMenuButton<int>(
+                    tooltip: '筛选分类',
+                    initialValue: _categoryId ?? -1,
+                    onSelected: (id) =>
+                        setState(() => _categoryId = id == -1 ? null : id),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: -1, child: Text('全部')),
+                      for (final cat in _categories)
+                        PopupMenuItem(
+                          value: cat.id,
+                          child: Text(
+                            '${cat.name}（${_categoryAlbums[cat.id]?.length ?? 0}）',
+                          ),
+                        ),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              CupertinoIcons.chevron_down,
+                              size: 15,
+                              color: c.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ActionChip(
-            avatar: Icon(Icons.add, size: 15, color: scheme.primary),
-            label: const Text('新建分类'),
-
-            visualDensity: density,
-            materialTapTargetSize: MaterialTapTargetSize.padded,
-            onPressed: _createCategory,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: ActionChip(
-              avatar: Icon(Icons.sort, size: 15, color: scheme.primary),
-              label: Text('排序：${_sortLabels[_sortMode] ?? '最近阅读'}'),
-
-              visualDensity: density,
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              onPressed: _pickSort,
-            ),
-          ),
-        ],
+              IconButton(
+                icon: const Icon(CupertinoIcons.folder_badge_plus, size: 21),
+                tooltip: '新建分类',
+                onPressed: _createCategory,
+              ),
+              IconButton(
+                tooltip: '排序 · ${_sortLabels[_sortMode]}',
+                icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 20),
+                onPressed: _pickSort,
+              ),
+              if (canGrid)
+                IconButton(
+                  tooltip: _listMode ? '封面视图' : '列表视图',
+                  icon: MotionSwap(
+                    scale: .6,
+                    distance: .1,
+                    child: Icon(
+                      _listMode
+                          ? CupertinoIcons.rectangle_grid_2x2
+                          : CupertinoIcons.list_bullet,
+                      key: ValueKey(_listMode),
+                      size: 21,
+                    ),
+                  ),
+                  onPressed: _changeMode,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -514,27 +640,21 @@ class _LibraryPageState extends State<LibraryPage>
   }
 
   Widget _emptyState(bool shelfEmpty) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.collections_bookmark_outlined,
-            size: 56,
-            color: scheme.outline,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _search.text.trim().isNotEmpty
-                ? '没有匹配的本地作品\n试试名称、作者或作品 ID'
-                : shelfEmpty
-                ? '书架还是空的\n去「发现」页搜索并下载吧'
-                : '这个分类下还没有本子\n在详情页点「加入书架」可以归类',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: scheme.outline),
-          ),
-        ],
+    final searching = _search.text.trim().isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: QuietState(
+        icon: CupertinoIcons.book,
+        title: searching
+            ? '没有匹配的作品'
+            : shelfEmpty
+            ? '书架还是空的'
+            : '这个分类还没有作品',
+        message: searching
+            ? '试试名称、作者或作品 ID'
+            : shelfEmpty
+            ? '从发现页下载作品，或在详情页加入书架。'
+            : '长按书架上的作品，选择「编辑分类」。',
       ),
     );
   }
@@ -543,7 +663,7 @@ class _LibraryPageState extends State<LibraryPage>
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
           child: TextField(
             controller: _search,
             onChanged: (_) => setState(() {}),
@@ -555,7 +675,7 @@ class _LibraryPageState extends State<LibraryPage>
                 horizontal: 14,
                 vertical: 10,
               ),
-              prefixIcon: const Icon(Icons.search, size: 20),
+              prefixIcon: const Icon(CupertinoIcons.search, size: 21),
               prefixIconConstraints: const BoxConstraints(
                 minWidth: 38,
                 minHeight: 48,
@@ -597,6 +717,7 @@ class _LibraryPageState extends State<LibraryPage>
                         4.0,
                       );
                   final grid =
+                      !_listMode &&
                       AppServices.I.settings.value.showCoverInList &&
                       box.maxWidth >= 310 &&
                       scale < 1.55;
@@ -621,7 +742,7 @@ class _LibraryPageState extends State<LibraryPage>
                       onTap: () {
                         _openItem(item);
                       },
-                      onLongPress: () => _remove(item),
+                      onLongPress: () => _showActions(item),
                       onOpenDetail: () async {
                         await Navigator.of(context).push(
                           MaterialPageRoute(
@@ -634,68 +755,113 @@ class _LibraryPageState extends State<LibraryPage>
                         await _loadCategories();
                       },
                     );
-                    return grid ? entry : PressRow(child: entry);
+                    return MotionItem(
+                      key: ValueKey(item.sid.key),
+                      index: index,
+                      scale: grid ? .947 : .997,
+                      offset: grid
+                          ? Offset(
+                              (index % columns - (columns - 1) / 2) * 6,
+                              17,
+                            )
+                          : const Offset(-12, 6),
+                      child: grid
+                          ? MotionPress(scale: .963, child: entry)
+                          : PressRow(child: entry),
+                    );
                   }
 
-                  return RefreshIndicator(
-                    onRefresh: () async {
-                      if (_needsSizes) await _ensureSizes(force: true);
-                      await AppServices.I.reloadLibrary();
-                      await _loadCategories();
-                    },
+                  return ClipRect(
+                    child: MotionSwap(
+                      duration: AppMotion.standard,
+                      scale: grid ? .976 : 1.018,
+                      child: ListMotion(
+                        key: ValueKey(grid),
+                        trigger: (_categoryId, _sortMode),
+                        child: RefreshIndicator(
+                          key: ValueKey(grid),
+                          onRefresh: () async {
+                            if (_needsSizes) await _ensureSizes(force: true);
+                            await AppServices.I.reloadLibrary();
+                            await _loadCategories();
+                          },
 
-                    child: CustomScrollView(
-                      key: const PageStorageKey('local-bookshelf'),
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        if (resume != null)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                              child: Material(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(14),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.play_circle_outline,
+                          child: CustomScrollView(
+                            key: PageStorageKey(
+                              grid ? 'shelf-covers' : 'shelf-lines',
+                            ),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            slivers: [
+                              if (resume != null)
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      8,
+                                      20,
+                                      8,
+                                    ),
+                                    child: Material(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .surfaceContainerLow,
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: ListTile(
+                                        leading: const Icon(
+                                          Icons.play_circle_outline,
+                                        ),
+                                        title: Text(
+                                          resume.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        subtitle: Text(
+                                          '继续阅读 · 第 ${resume.lastChapter} 话 · 第 ${resume.lastPage} 页',
+                                        ),
+                                        trailing: const Icon(
+                                          Icons.chevron_right,
+                                        ),
+                                        onTap: () => _openItem(resume),
+                                      ),
+                                    ),
                                   ),
-                                  title: Text(
-                                    resume.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                ),
+                              if (grid)
+                                SliverPadding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    8,
+                                    20,
+                                    12,
                                   ),
-                                  subtitle: Text(
-                                    '继续阅读 · 第 ${resume.lastChapter} 话 · 第 ${resume.lastPage} 页',
+                                  sliver: SliverGrid.builder(
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: columns,
+                                          crossAxisSpacing: 16,
+                                          mainAxisSpacing: 16,
+                                          mainAxisExtent:
+                                              width * 1.32 + 102 * scale,
+                                        ),
+                                    itemCount: sorted.length,
+                                    itemBuilder: tile,
                                   ),
-                                  trailing: const Icon(Icons.chevron_right),
-                                  onTap: () => _openItem(resume),
+                                )
+                              else
+                                SliverList.builder(
+                                  itemCount: sorted.length,
+                                  itemBuilder: tile,
+                                ),
+                              SliverToBoxAdapter(
+                                child: SizedBox(
+                                  height:
+                                      MediaQuery.paddingOf(context).bottom + 16,
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                        if (grid)
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                            sliver: SliverGrid.builder(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: columns,
-                                    crossAxisSpacing: 16,
-                                    mainAxisSpacing: 16,
-                                    mainAxisExtent: width * 1.32 + 100 * scale,
-                                  ),
-                              itemCount: sorted.length,
-                              itemBuilder: tile,
-                            ),
-                          )
-                        else
-                          SliverList.builder(
-                            itemCount: sorted.length,
-                            itemBuilder: tile,
-                          ),
-                      ],
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -745,21 +911,34 @@ class _LibraryTile extends StatelessWidget {
           return InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
+            onSecondaryTap: onLongPress,
             borderRadius: BorderRadius.circular(10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AlbumCover(
-                  albumId: item.albumId,
-                  coverUrl: coverUrl,
-                  httpHeaders: headers,
-                  localPath: localCover,
-                  width: w,
-                  height: w * 1.32,
-                  radius: 10,
-                  fallbackTitle: item.title,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      if (coverUrl.isNotEmpty || localCover.isNotEmpty)
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .09),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                    ],
+                  ),
+                  child: AlbumCover(
+                    albumId: item.albumId,
+                    coverUrl: coverUrl,
+                    httpHeaders: headers,
+                    localPath: localCover,
+                    width: w,
+                    height: w * 1.32,
+                    radius: 10,
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(
                   item.title,
                   maxLines: 1,
@@ -778,16 +957,28 @@ class _LibraryTile extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '${item.downloaded}/${item.chapterCount} 话${sizeText.isEmpty ? '' : ' · $sizeText'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${item.downloaded}/${item.chapterCount} 话${sizeText.isEmpty ? '' : ' · $sizeText'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(
+                            value: item.progress,
+                            minHeight: 2.5,
+                            backgroundColor: scheme.outlineVariant,
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
-                      tooltip: '详情',
-                      onPressed: onOpenDetail,
+                      tooltip: '更多操作',
+                      onPressed: onLongPress,
                       icon: const Icon(Icons.more_horiz, size: 20),
                     ),
                   ],
@@ -801,20 +992,23 @@ class _LibraryTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
+      onSecondaryTap: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
-            AlbumCover(
-              albumId: item.albumId,
-              coverUrl: coverUrl,
-              httpHeaders: headers,
-              localPath: localCover,
-              width: 72,
-              height: 96,
-              show: AppServices.I.settings.value.showCoverInList,
-            ),
-            const SizedBox(width: 12),
+            if (AppServices.I.settings.value.showCoverInList &&
+                (coverUrl.isNotEmpty || localCover.isNotEmpty)) ...[
+              AlbumCover(
+                albumId: item.albumId,
+                coverUrl: coverUrl,
+                httpHeaders: headers,
+                localPath: localCover,
+                width: 72,
+                height: 96,
+              ),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

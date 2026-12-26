@@ -18,12 +18,12 @@ class AlbumCover extends StatelessWidget {
     this.width = 72,
     this.height = 96,
     this.radius = 8,
-    this.fallbackTitle = '',
+    this.heroTag,
     this.show = true,
   });
 
   final String albumId;
-  final String fallbackTitle;
+  final Object? heroTag;
   final String coverUrl;
   final String localPath;
 
@@ -55,10 +55,13 @@ class AlbumCover extends StatelessWidget {
       child = _network(context);
     }
 
-    return ClipRRect(
+    final cover = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(width: width, height: height, child: child),
     );
+    return heroTag != null && !MediaQuery.disableAnimationsOf(context)
+        ? Hero(tag: heroTag!, child: cover)
+        : cover;
   }
 
   Widget _network(BuildContext context) {
@@ -85,59 +88,20 @@ class AlbumCover extends StatelessWidget {
 
   Widget _placeholder(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (fallbackTitle.isNotEmpty) {
-      final tone = Color.alphaBlend(
-        scheme.onSurface.withValues(
-          alpha:
-              0.025 * (1 + albumId.codeUnits.fold<int>(0, (a, b) => a + b) % 5),
+    return ColoredBox(
+      color: scheme.onSurface.withValues(alpha: .055),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '暂无封面',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant, fontSize: 12),
+            ),
+          ),
         ),
-        scheme.surfaceContainerLow,
-      );
-      return DecoratedBox(
-        decoration: BoxDecoration(color: tone),
-        child: Stack(
-          children: [
-            Positioned(
-              left: 7,
-              top: 0,
-              bottom: 0,
-              child: VerticalDivider(
-                width: 1,
-                color: scheme.onSurface.withValues(alpha: .12),
-              ),
-            ),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  fallbackTitle,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(height: 1.6, letterSpacing: 1),
-                ),
-              ),
-            ),
-            Align(
-              alignment: const Alignment(0, .73),
-              child: Icon(
-                Icons.menu_book_outlined,
-                size: 18,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return Container(
-      color: scheme.primaryContainer,
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.menu_book_outlined,
-        size: width * 0.4,
-        color: scheme.onSurfaceVariant,
       ),
     );
   }

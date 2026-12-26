@@ -5,7 +5,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/surfaces.dart';
+import '../widgets/app_motion.dart';
+
 import '../widgets/source_filter.dart';
+import '../widgets/discovery_landing.dart';
+import '../../data/app_database.dart';
+import '../../services/local_library.dart';
+import '../reader_launcher.dart';
+
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 
 import '../../data/search_history_store.dart';
 import '../../jm/jm_constants.dart';
@@ -29,7 +38,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final _tabs = SectionTabController(length: 4, vsync: this);
   final TextEditingController _searchController = TextEditingController();
 
   String _mode = 'site';
@@ -48,6 +57,7 @@ class _HomePageState extends State<HomePage>
 
   // 排行参数：源 / 时间 / 分类三行，后两行的内容跟着选中的源变
   String _rankSource = 'jm';
+  String _browseSource = 'jm';
   String _rankTime = '';
   String _rankCategory = '';
 
@@ -97,6 +107,12 @@ class _HomePageState extends State<HomePage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tabs.reduceMotion = MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
   void dispose() {
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
@@ -111,10 +127,15 @@ class _HomePageState extends State<HomePage>
     return e.toString();
   }
 
-  void _openDetail(ComicItem item) {
+  void _openDetail(ComicItem item, Object? heroTag) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => DetailPage(sid: item.sid, title: item.title),
+        builder: (_) => DetailPage(
+          sid: item.sid,
+          title: item.title,
+          preview: item,
+          heroTag: heroTag,
+        ),
       ),
     );
   }
@@ -123,15 +144,7 @@ class _HomePageState extends State<HomePage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: '搜索'),
-            Tab(text: '排行'),
-            Tab(text: '收藏'),
-            Tab(text: '识图'),
-          ],
-        ),
+        SectionTabs(controller: _tabs, labels: const ['搜索', '排行', '收藏', '识图']),
         Expanded(
           child: TabBarView(
             controller: _tabs,
@@ -149,118 +162,205 @@ class _HomePageState extends State<HomePage>
 
   // ==================== 搜索 ====================
 
+  bool _reading = false;
+
+  Future<void> _resume(BookshelfItem book) async {
+    if (_reading) return;
+    _reading = true;
+    try {
+      final downloaded = await LocalLibrary.chapters(book.sid);
+      if (!mounted) return;
+      if (downloaded.isEmpty) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DetailPage(sid: book.sid, title: book.title),
+          ),
+        );
+      } else {
+        await openReader(
+          context,
+          sid: book.sid,
+          albumTitle: book.title,
+          chapterIndex: downloaded.contains(book.lastChapter)
+              ? book.lastChapter
+              : downloaded.first,
+          chapterCount: book.chapterCount,
+        );
+      }
+      if (mounted) await AppServices.I.reloadLibrary();
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_message(e))));
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  void _showRank(ComicSource source, String time, String category) {
+    _rankSource = source.key;
+    _rankTime = time;
+    _rankCategory = category;
+    _loadRank();
+    _tabs.animateTo(1);
+  }
+
+  void _resetSearch() {
+    _searchController.clear();
+    _searchFocus.unfocus();
+    setState(() {
+      _searchFeed.clear();
+      _lastQuery = '';
+      _lastSources = [];
+    });
+  }
+
   Widget _buildSearchTab() {
-    final idle =
-        !_searchFeed.initialized &&
-        !_searchFeed.loading &&
-        _searchFeed.error == null &&
-        !_searchFocus.hasFocus &&
-        _searchController.text.isEmpty;
+    final available = _rankSources;
+    final source = available.isEmpty
+        ? null
+        : available.firstWhere(
+            (s) => s.key == _browseSource,
+            orElse: () => available.first,
+          );
     return LayoutBuilder(
       builder: (context, box) {
-        final landing = idle && box.maxHeight > 350;
-        return Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: landing ? 660 : double.infinity,
-            ),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: landing ? box.maxHeight * .40 : 0,
-                  child: landing ? const MascotEmptyState(message: '') : null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocus,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _submitSearch(),
-                    onTapOutside: (_) => _searchFocus.unfocus(),
-                    decoration: InputDecoration(
-                      hintText: '搜索作品、作者或标签',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: IconButton(
-                        tooltip: '搜索',
-                        icon: const Icon(
-                          Icons.arrow_circle_right_rounded,
-                          size: 30,
-                        ),
-                        onPressed: _submitSearch,
-                      ),
+        final compact = box.maxHeight < 196;
+        final landing =
+            !_searchFeed.initialized &&
+            !_searchFocus.hasFocus &&
+            _searchController.text.isEmpty;
+        return Column(
+          children: [
+            AnimatedPadding(
+              duration: AppMotion.duration(context, AppMotion.standard),
+              curve: AppMotion.ease,
+              padding: EdgeInsets.fromLTRB(
+                _searchFocus.hasFocus ? 15 : 20,
+                6,
+                _searchFocus.hasFocus ? 15 : 20,
+                0,
+              ),
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFocus,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _submitSearch(),
+                onTapOutside: (_) => _searchFocus.unfocus(),
+                decoration: InputDecoration(
+                  hintText: '搜索作品、作者或标签',
+                  hintMaxLines: 1,
+                  prefixIcon: AnimatedScale(
+                    scale: _searchFocus.hasFocus ? 1.1 : 1,
+                    duration: AppMotion.duration(context),
+                    curve: AppMotion.settle,
+                    child: Icon(
+                      CupertinoIcons.search,
+                      size: 21,
+                      color: _searchFocus.hasFocus
+                          ? Theme.of(context).colorScheme.tertiary
+                          : null,
                     ),
                   ),
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Listener(
-                      behavior: HitTestBehavior.opaque,
-                      child: Stack(
-                        children: [
-                          Column(
-                            children: [
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: constraints.maxHeight.clamp(
-                                    0.0,
-                                    96.0,
-                                  ),
-                                ),
-                                child: SingleChildScrollView(
-                                  child: Column(
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 12,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(child: _modeChips()),
-                                            SourceFilter(
-                                              onToggle: _toggleSource,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: landing
-                                    ? const SizedBox.shrink()
-                                    : _buildList(
-                                        feed: _searchFeed,
-                                        tab: 0,
-                                        onRefresh: () => _doSearch(),
-                                        onLoadMore: () => _doSearch(
-                                          page: _searchFeed.page + 1,
-                                        ),
-                                      ),
-                              ),
-                            ],
-                          ),
-                          if (_showHistory)
-                            Positioned(
-                              left: 16,
-                              right: 16,
-                              top: 0,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: constraints.maxHeight,
-                                ),
-                                child: _buildHistoryList(),
+                  suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _searchController,
+                    builder: (context, value, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (value.text.isNotEmpty || _searchFeed.initialized)
+                          IconButton(
+                            tooltip: '清空搜索',
+                            onPressed: _resetSearch,
+                            icon: const MotionArrival(
+                              offset: Offset(4, 0),
+                              duration: AppMotion.quick,
+                              startScale: .58,
+                              child: Icon(
+                                CupertinoIcons.clear_circled_solid,
+                                size: 18,
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                        IconButton(
+                          tooltip: '搜索',
+                          onPressed: _submitSearch,
+                          icon: Icon(
+                            CupertinoIcons.arrow_right_circle_fill,
+                            size: 26,
+                            color: value.text.trim().isEmpty
+                                ? Theme.of(context).colorScheme.onSurfaceVariant
+                                : Theme.of(context).colorScheme.tertiary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Column(
+                      children: [
+                        if (!compact)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: Row(
+                              children: [
+                                Expanded(child: _modeChips()),
+                                SourceFilter(onToggle: _toggleSource),
+                              ],
+                            ),
+                          ),
+                        Expanded(
+                          child: landing && source != null
+                              ? MotionArrival(
+                                  offset: const Offset(0, 10),
+                                  child: DiscoveryLanding(
+                                    source: source,
+                                    sources: available,
+                                    changeSource: (key) =>
+                                        setState(() => _browseSource = key),
+                                    onRank: (time, category) =>
+                                        _showRank(source, time, category),
+                                    onRead: _resume,
+                                  ),
+                                )
+                              : _buildList(
+                                  feed: _searchFeed,
+                                  tab: 0,
+                                  onRefresh: () => _doSearch(),
+                                  onLoadMore: () =>
+                                      _doSearch(page: _searchFeed.page + 1),
+                                ),
+                        ),
+                      ],
+                    ),
+                    if (_showHistory)
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        top: 0,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight,
+                          ),
+                          child: MotionArrival(
+                            offset: const Offset(0, -10),
+                            startScale: .995,
+                            child: _buildHistoryList(),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -305,6 +405,55 @@ class _HomePageState extends State<HomePage>
 
   /// 搜索模式：综合 / 作品 / 作者 / 标签 / 登场角色
   Widget _modeChips() {
+    if (MediaQuery.sizeOf(context).width < 373 ||
+        MediaQuery.textScalerOf(context).scale(13) > 14) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: PopupMenuButton<String>(
+            tooltip: '搜索范围',
+            initialValue: _mode,
+            onOpened: _searchFocus.unfocus,
+            onSelected: (key) => setState(() => _mode = key),
+            itemBuilder: (context) => [
+              for (final entry in jmSearchModeNames.entries)
+                CheckedPopupMenuItem(
+                  value: entry.key,
+                  checked: _mode == entry.key,
+                  child: Text(entry.value),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        jmSearchModeNames[_mode]!,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: Theme.of(context).colorScheme.tertiary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Icon(
+                      CupertinoIcons.chevron_down,
+                      size: 13,
+                      color: Theme.of(context).colorScheme.tertiary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: 48,
       child: ListView(
@@ -324,7 +473,7 @@ class _HomePageState extends State<HomePage>
                     },
                     child: Center(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
                         child: Text(
                           e.value,
                           style: Theme.of(context).textTheme.bodySmall
@@ -334,7 +483,7 @@ class _HomePageState extends State<HomePage>
                                     ? FontWeight.w700
                                     : FontWeight.w400,
                                 color: _mode == e.key
-                                    ? Theme.of(context).colorScheme.onSurface
+                                    ? Theme.of(context).colorScheme.tertiary
                                     : Theme.of(context)
                                           .colorScheme
                                           .onSurfaceVariant,
@@ -609,29 +758,79 @@ class _HomePageState extends State<HomePage>
 
     return Column(
       children: [
-        // 第 1 行：源
-        _chips(
-          values: [
-            for (final source in _rankSources)
-              RankOption(source.key, source.name),
-          ],
-          selected: _rankSource,
-          onSelected: _selectRankSource,
+        LayoutBuilder(
+          builder: (context, box) {
+            final sources = [
+              for (final source in _rankSources)
+                RankOption(source.key, source.name),
+            ];
+            final inline =
+                box.maxWidth >= 640 &&
+                times.length <= 4 &&
+                MediaQuery.textScalerOf(context).scale(14) <= 16;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: [
+                  if (sources.isNotEmpty)
+                    Flexible(
+                      child: _filterMenu(
+                        '排行来源',
+                        sources,
+                        _rankSource,
+                        _selectRankSource,
+                      ),
+                    ),
+                  if (times.isNotEmpty && inline)
+                    for (final time in times)
+                      Flexible(
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: _rankTime == time.key
+                                ? Theme.of(context).colorScheme.tertiary
+                                : Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                          ),
+                          onPressed: () => _selectRankTime(time.key),
+                          child: Semantics(
+                            selected: _rankTime == time.key,
+                            child: Text(
+                              time.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: _rankTime == time.key
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                  else if (times.isNotEmpty)
+                    Flexible(
+                      child: _filterMenu(
+                        '排行时间',
+                        times,
+                        _rankTime,
+                        _selectRankTime,
+                      ),
+                    ),
+                  if (categories.isNotEmpty)
+                    Flexible(
+                      child: _filterMenu(
+                        '排行分类',
+                        categories,
+                        _rankCategory,
+                        _selectRankCategory,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
-        // 第 2 行：时间档（每个源不一样，所以是算出来的）
-        if (times.isNotEmpty)
-          _chips(
-            values: times,
-            selected: _rankTime,
-            onSelected: _selectRankTime,
-          ),
-        // 第 3 行：分类档；哔咔 / EH 没有这一档，就不显示这一行
-        if (categories.isNotEmpty)
-          _chips(
-            values: categories,
-            selected: _rankCategory,
-            onSelected: _selectRankCategory,
-          ),
         Expanded(
           child: _buildList(
             feed: _rankFeed,
@@ -644,28 +843,58 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _chips({
-    required List<RankOption> values,
-    required String selected,
-    required ValueChanged<String> onSelected,
-  }) {
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: values
-            .map(
-              (e) => Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ChoiceChip(
-                  label: Text(e.label),
-                  selected: selected == e.key,
-                  onSelected: (_) => onSelected(e.key),
+  Widget _filterMenu(
+    String label,
+    List<RankOption> values,
+    String selected,
+    ValueChanged<String> onSelected,
+  ) {
+    final display = values.firstWhere(
+      (v) => v.key == selected,
+      orElse: () => values.first,
+    );
+    final theme = Theme.of(context);
+    return PopupMenuButton<String>(
+      tooltip: label,
+      initialValue: display.key,
+      position: PopupMenuPosition.under,
+      onSelected: (next) {
+        if (next != selected) onSelected(next);
+      },
+      itemBuilder: (context) => [
+        for (final option in values)
+          CheckedPopupMenuItem(
+            value: option.key,
+            checked: option.key == display.key,
+            child: Text(option.label),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  display.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            )
-            .toList(),
+              const SizedBox(width: 6),
+              Icon(
+                CupertinoIcons.chevron_down,
+                size: 13,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -708,36 +937,53 @@ class _HomePageState extends State<HomePage>
           }
           return false;
         },
-        child: ResponsiveAlbumList(
-          storageKey: PageStorageKey('discovery-$tab'),
-          physics: const AlwaysScrollableScrollPhysics(),
-          itemCount: feed.items.length,
-          trailerBuilder: (feed.loading || feed.error != null)
-              ? (context) {
-                  if (feed.error != null) {
-                    return Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          Text(feed.error!, textAlign: TextAlign.center),
-                          TextButton(
-                            onPressed: onLoadMore,
-                            child: const Text('重试加载'),
-                          ),
-                        ],
-                      ),
+        child: ListMotion(
+          child: ResponsiveAlbumList(
+            storageKey: PageStorageKey('discovery-$tab'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: feed.items.length,
+            trailerBuilder: (feed.loading || feed.error != null)
+                ? (context) {
+                    if (feed.error != null) {
+                      return Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            Text(feed.error!, textAlign: TextAlign.center),
+                            TextButton(
+                              onPressed: onLoadMore,
+                              child: const Text('重试加载'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
                     );
                   }
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-              : null,
-          itemBuilder: (context, index) {
-            final item = feed.items[index];
-            return AlbumTile(item: item, onTap: () => _openDetail(item));
-          },
+                : null,
+            itemBuilder: (context, index) {
+              final item = feed.items[index];
+              final tag =
+                  AppServices.I.settings.value.showCoverInList &&
+                      item.coverUrl.isNotEmpty
+                  ? (feed, index, item.sid.key)
+                  : null;
+              final row = AlbumTile(
+                item: item,
+                rank: tab == 1 ? index + 1 : null,
+                heroTag: tag,
+                onTap: () => _openDetail(item, tag),
+              );
+              return MotionItem(
+                key: ValueKey((tab, item.sid.key, index)),
+                index: index,
+                child: row,
+              );
+            },
+          ),
         ),
       ),
     );

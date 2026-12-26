@@ -2,6 +2,11 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+
+import '../widgets/surfaces.dart';
+import '../widgets/app_motion.dart';
+import '../widgets/transfer_ring.dart';
 
 import '../theme.dart';
 
@@ -18,10 +23,18 @@ import '../widgets/source_badge.dart';
 import '../reader_launcher.dart';
 
 class DetailPage extends StatefulWidget {
-  const DetailPage({super.key, required this.sid, this.title = ''});
+  const DetailPage({
+    super.key,
+    required this.sid,
+    this.title = '',
+    this.preview,
+    this.heroTag,
+  });
 
   final SourceId sid;
   final String title;
+  final ComicItem? preview;
+  final Object? heroTag;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -96,6 +109,7 @@ class _DetailPageState extends State<DetailPage> {
     setState(() {
       _loading = true;
       _error = null;
+      _offline = false;
     });
     try {
       final source = _source;
@@ -230,50 +244,121 @@ class _DetailPageState extends State<DetailPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                widget.title.isEmpty ? '本子详情' : widget.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            SourceBadge(source: widget.sid.source),
-          ],
+        leading: IconButton(
+          tooltip: '返回',
+          icon: const Icon(CupertinoIcons.chevron_back),
+          onPressed: () => Navigator.maybePop(context),
         ),
+        centerTitle: true,
+        title: const Text('作品详情'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 20),
+            child: SourceBadge(source: widget.sid.source),
+          ),
+        ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: _buildBody(),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: _buildBody(),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 48,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _load, child: const Text('重试')),
-            ],
+  Widget _summary(ComicDetail? detail) {
+    final theme = Theme.of(context);
+    final preview = widget.preview;
+    final coverUrl = detail?.coverUrl.isNotEmpty == true
+        ? detail!.coverUrl
+        : preview?.coverUrl ?? '';
+    final title = detail?.title ?? widget.title;
+    final author = detail?.authorText ?? preview?.author ?? '';
+    final narrow =
+        MediaQuery.sizeOf(context).width < 380 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
+    final width = narrow ? 84.0 : 114.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (coverUrl.isNotEmpty || _localCover.isNotEmpty) ...[
+            AlbumCover(
+              albumId: widget.sid.id,
+              heroTag: widget.heroTag,
+              coverUrl: coverUrl,
+              httpHeaders: detail?.coverUrl.isNotEmpty == true
+                  ? detail!.coverHeaders
+                  : preview?.coverHeaders,
+              localPath: _localCover,
+              width: width,
+              height: width * 1.34,
+              radius: 12,
+            ),
+            const SizedBox(width: 16),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    height: 1.33,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (author.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      author,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                if (detail != null && !detail.mediaKind.isVideo)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      detail.chapters.isEmpty
+                          ? '单章'
+                          : '共 ${detail.chapters.length} 话',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading) {
+      return ListView(
+        children: [
+          if (widget.preview != null) _summary(null),
+          const Padding(
+            padding: EdgeInsets.all(44),
+            child: Center(child: CircularProgressIndicator.adaptive()),
+          ),
+        ],
+      );
+    }
+    if (_error != null) {
+      return QuietState(
+        icon: CupertinoIcons.exclamationmark_circle,
+        title: '未能读取作品',
+        message: _error!,
+        action: FilledButton(onPressed: _load, child: const Text('重试')),
       );
     }
 
@@ -292,66 +377,17 @@ class _DetailPageState extends State<DetailPage> {
           ]
         : chapters;
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
+    final theme = Theme.of(context);
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AlbumCover(
-                albumId: detail.sid.id,
-                coverUrl: detail.coverUrl,
-                httpHeaders: detail.coverHeaders,
-                localPath: _localCover,
-                width: MediaQuery.sizeOf(context).width < 380 ? 96 : 136,
-                height: MediaQuery.sizeOf(context).width < 380 ? 128 : 180,
-                radius: 10,
-                fallbackTitle: detail.title,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      detail.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 8),
-                    _kv('作者', detail.authorText),
-                    _kv('章节', isSingle ? '单章' : '${chapters.length} 章'),
-                    for (final entry in detail.meta)
-                      _kv(entry.key, entry.value),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        _summary(detail),
         if (detail.tags.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: detail.tags
-                  .map(
-                    (t) => Chip(
-                      label: Text(t),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        if (detail.description.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
             child: Text(
-              detail.description,
-              style: Theme.of(context).textTheme.bodyMedium,
+              detail.tags.join('   ·   '),
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
             ),
           ),
         if (isVideo) ...[
@@ -451,10 +487,11 @@ class _DetailPageState extends State<DetailPage> {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: _downloadAll,
-                      icon: const Icon(Icons.download),
-                      label: Text(
-                        isSingle ? '下载本子' : '下载全部（${chapters.length} 章）',
+                      icon: const Icon(
+                        CupertinoIcons.arrow_down_to_line,
+                        size: 18,
                       ),
+                      label: Text(isSingle ? '下载作品' : '下载全部'),
                     ),
                   ),
                 // EH 的画廊就是固定的一话，没有「追更」这回事
@@ -464,8 +501,8 @@ class _DetailPageState extends State<DetailPage> {
                     onPressed: _toggleSubscribe,
                     icon: Icon(
                       _subscribed
-                          ? Icons.notifications_active
-                          : Icons.notifications_none,
+                          ? CupertinoIcons.bell_fill
+                          : CupertinoIcons.bell,
                     ),
                     tooltip: _subscribed ? '取消追更' : '追更',
                   ),
@@ -478,8 +515,8 @@ class _DetailPageState extends State<DetailPage> {
                     onPressed: _favoriteBusy ? null : _toggleFavorite,
                     icon: Icon(
                       (_favorite ?? false)
-                          ? Icons.favorite
-                          : Icons.favorite_border,
+                          ? CupertinoIcons.heart_fill
+                          : CupertinoIcons.heart,
                       color: (_favorite ?? false)
                           ? Theme.of(context).colorScheme.tertiary
                           : null,
@@ -497,7 +534,7 @@ class _DetailPageState extends State<DetailPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _addToShelf,
-                    icon: const Icon(Icons.bookmark_add_outlined),
+                    icon: const Icon(CupertinoIcons.bookmark, size: 18),
                     label: const Text('加入书架'),
                   ),
                 ),
@@ -573,9 +610,108 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
         ],
-        const Divider(height: 1),
-        for (final chapter in rows) _chapterTile(chapter),
+        if (detail.description.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Text(
+              detail.description.trim(),
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+            ),
+          ),
+        if (detail.meta.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: Wrap(
+              spacing: 24,
+              runSpacing: 6,
+              children: [
+                for (final entry in detail.meta)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${entry.key}  ',
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        TextSpan(text: entry.value),
+                      ],
+                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
       ],
+    );
+
+    // Long series stay lazy. Desktop keeps actions visible beside the scrollable list.
+    Widget list(bool split) => ListMotion(
+      child: ListView.builder(
+        primary: !split,
+        padding: const EdgeInsets.only(bottom: 32),
+        itemCount: rows.length + 2,
+        itemBuilder: (context, i) {
+          if (i == 0) return split ? const SizedBox(height: 12) : header;
+          if (i == 1) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+              child: Text(
+                isVideo ? '视频' : '章节',
+                style: theme.textTheme.titleLarge?.copyWith(fontSize: 21),
+              ),
+            );
+          }
+          return MotionItem(
+            index: i - 2,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Material(
+                color: theme.colorScheme.surface,
+                clipBehavior: Clip.antiAlias,
+                borderRadius: BorderRadius.vertical(
+                  top: i == 2 ? const Radius.circular(18) : Radius.zero,
+                  bottom: i == rows.length + 1
+                      ? const Radius.circular(18)
+                      : Radius.zero,
+                ),
+                child: Column(
+                  children: [
+                    if (i != 2)
+                      const Divider(
+                        indent: 58,
+                        endIndent: 16,
+                        height: 1,
+                        thickness: .55,
+                      ),
+                    MotionPress(scale: .98, child: _chapterTile(rows[i - 2])),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 840) return list(false);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 5,
+              child: SingleChildScrollView(primary: false, child: header),
+            ),
+            Expanded(flex: 6, child: list(true)),
+          ],
+        );
+      },
     );
   }
 
@@ -944,11 +1080,16 @@ class _DetailPageState extends State<DetailPage> {
           ? const Text('视频内容 · 暂不支持下载和内置播放')
           : _taskSubtitle(task) ?? _localSubtitle(chapter.index),
       leading: SizedBox(
-        width: 36,
-
-        child: Text(
-          '${chapter.index}',
-          style: Theme.of(context).textTheme.titleMedium,
+        width: 28,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            '${chapter.index}',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       ),
       onTap: isVideo
@@ -1011,7 +1152,10 @@ class _DetailPageState extends State<DetailPage> {
   ) {
     if (task == null) {
       return IconButton(
-        icon: const Icon(Icons.download_outlined),
+        icon: Icon(
+          CupertinoIcons.arrow_down_circle,
+          color: Theme.of(context).colorScheme.tertiary,
+        ),
         tooltip: '下载本章',
         onPressed: () async {
           await AppServices.I.downloads.enqueueChapter(
@@ -1022,45 +1166,29 @@ class _DetailPageState extends State<DetailPage> {
       );
     }
 
-    switch (task.status) {
-      case DownloadStatus.pending:
-      case DownloadStatus.running:
-        return IconButton(
-          icon: const Icon(Icons.pause_circle_outline),
-          tooltip: '暂停',
-          onPressed: () => AppServices.I.downloads.cancelTask(task.id),
-        );
-      case DownloadStatus.paused:
-      case DownloadStatus.failed:
-        return IconButton(
-          icon: const Icon(Icons.refresh),
-          tooltip: '继续',
-          onPressed: () => AppServices.I.downloads.retryTask(task.id),
-        );
-      case DownloadStatus.done:
-        return Icon(Icons.check_circle, color: AppTheme.success(context));
-    }
-  }
-
-  Widget _kv(String key, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 40,
-            child: Text(
-              key,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.outline,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
-        ],
-      ),
+    final retry =
+        task.status == DownloadStatus.paused ||
+        task.status == DownloadStatus.failed;
+    final done = task.status == DownloadStatus.done;
+    return TransferRing(
+      state: switch (task.status) {
+        DownloadStatus.running => TransferState.running,
+        DownloadStatus.paused => TransferState.paused,
+        DownloadStatus.failed => TransferState.failed,
+        DownloadStatus.done => TransferState.done,
+        DownloadStatus.pending => TransferState.waiting,
+      },
+      fraction: done ? 1 : task.progress,
+      label: done
+          ? '已完成'
+          : retry
+          ? '继续'
+          : '暂停',
+      onTap: done
+          ? null
+          : retry
+          ? () => AppServices.I.downloads.retryTask(task.id)
+          : () => AppServices.I.downloads.cancelTask(task.id),
     );
   }
 

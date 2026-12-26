@@ -12,6 +12,7 @@ import '../services/reader_window.dart';
 import '../state/app_services.dart';
 import 'pages/reader_page.dart';
 import 'theme.dart';
+import 'widgets/app_motion.dart';
 import 'widgets/desktop_window_frame.dart';
 
 class ReaderWindowApp extends StatelessWidget {
@@ -27,6 +28,22 @@ class ReaderWindowApp extends StatelessWidget {
         return MaterialApp(
           title: '阅读 · ${args.albumTitle}',
           debugShowCheckedModeBanner: false,
+          themeAnimationDuration:
+              settings.reduceMotion ||
+                  (MediaQuery.maybeOf(context)?.disableAnimations ?? false)
+              ? Duration.zero
+              : AppMotion.glide,
+          themeAnimationCurve: AppMotion.ease,
+          builder: (context, child) {
+            final data = MediaQuery.of(context);
+            return MediaQuery(
+              data: data.copyWith(
+                disableAnimations:
+                    settings.reduceMotion || data.disableAnimations,
+              ),
+              child: child!,
+            );
+          },
           themeMode: switch (settings.themeMode) {
             'light' => ThemeMode.light,
             'dark' => ThemeMode.dark,

@@ -5,6 +5,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+
+import '../widgets/surfaces.dart';
 
 import '../widgets/press_row.dart';
 
@@ -40,24 +43,148 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   Widget _sourceBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(
-            value: 'jm',
-            label: Text('JM'),
-            icon: Icon(Icons.menu_book_outlined, size: 18),
+    return Row(
+      children: [
+        const SizedBox(width: 8),
+        for (final source in const {'jm': 'JM', 'pica': '哔咔'}.entries)
+          Semantics(
+            selected: _source == source.key,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: _source == source.key
+                    ? Theme.of(context).colorScheme.tertiary
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              onPressed: () => setState(() => _source = source.key),
+              child: Text(
+                source.value,
+                style: TextStyle(
+                  fontWeight: _source == source.key
+                      ? FontWeight.w700
+                      : FontWeight.w400,
+                ),
+              ),
+            ),
           ),
-          ButtonSegment(
-            value: 'pica',
-            label: Text('哔咔'),
-            icon: Icon(Icons.photo_library_outlined, size: 18),
+      ],
+    );
+  }
+}
+
+class _LoginPanel extends StatelessWidget {
+  const _LoginPanel({
+    required this.user,
+    required this.password,
+    required this.busy,
+    required this.onLogin,
+    required this.error,
+    required this.isPica,
+  });
+  final TextEditingController user, password;
+  final bool busy, isPica;
+  final VoidCallback onLogin;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final c = t.colorScheme;
+    final service = isPica ? '哔咔' : 'JM';
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('登录 $service', style: t.textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(
+                '登录后即可查看和管理收藏。',
+                style: t.textTheme.bodyMedium?.copyWith(
+                  color: c.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ContentGroup(
+                inset: 50,
+                children: [
+                  TextField(
+                    controller: user,
+                    enabled: !busy,
+                    keyboardType: isPica
+                        ? TextInputType.emailAddress
+                        : TextInputType.text,
+                    textInputAction: TextInputAction.next,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 18,
+                      ),
+                      prefixIcon: Icon(
+                        isPica
+                            ? CupertinoIcons.envelope
+                            : CupertinoIcons.person,
+                        size: 20,
+                      ),
+                      hintText: isPica ? '注册邮箱' : '用户名',
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
+                  ),
+                  TextField(
+                    controller: password,
+                    obscureText: true,
+                    enabled: !busy,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (!busy) onLogin();
+                    },
+                    decoration: const InputDecoration(
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 18,
+                      ),
+                      prefixIcon: Icon(CupertinoIcons.lock, size: 20),
+                      hintText: '密码',
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: busy ? null : onLogin,
+                child: Text(busy ? '登录中…' : '登录'),
+              ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    error!,
+                    style: t.textTheme.bodyMedium?.copyWith(color: c.error),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              Text('登录信息保存在本机，登录过期后会自动重新登录。', style: t.textTheme.bodySmall),
+            ],
           ),
-        ],
-        selected: {_source},
-        showSelectedIcon: false,
-        onSelectionChanged: (value) => setState(() => _source = value.first),
+        ),
       ),
     );
   }
@@ -212,64 +339,14 @@ class _JmFavoritesState extends State<_JmFavorites> {
     );
   }
 
-  Widget _buildLogin() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Icon(
-            Icons.favorite_border,
-            size: 48,
-            color: Theme.of(context).colorScheme.outline,
-          ),
-          const SizedBox(height: 12),
-          const Text('登录 JM 账号后，这里会显示你收藏的本子', textAlign: TextAlign.center),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _user,
-            decoration: const InputDecoration(
-              labelText: '用户名',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _pass,
-            obscureText: true,
-            onSubmitted: (_) => _doLogin(),
-            decoration: const InputDecoration(
-              labelText: '密码',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _loggingIn ? null : _doLogin,
-            child: Text(_loggingIn ? '登录中…' : '登录'),
-          ),
-          if (_loginError != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _loginError!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            '登录信息会留在本机，之后登录掉了会自动重登，不用每次手动输',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildLogin() => _LoginPanel(
+    user: _user,
+    password: _pass,
+    busy: _loggingIn,
+    error: _loginError,
+    onLogin: _doLogin,
+    isPica: false,
+  );
 
   Widget _buildFavorites(String account) {
     return Column(
@@ -363,7 +440,9 @@ class _JmFavoritesState extends State<_JmFavorites> {
           return false;
         },
         child: ListView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(
+            bottom: 24 + MediaQuery.paddingOf(context).bottom,
+          ),
           itemCount: _items.length + (_loading ? 1 : 0),
           itemBuilder: (context, index) {
             if (index >= _items.length) {
@@ -555,66 +634,14 @@ class _PicaFavoritesState extends State<_PicaFavorites> {
     );
   }
 
-  Widget _buildLogin() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Icon(
-            Icons.favorite_border,
-            size: 48,
-            color: Theme.of(context).colorScheme.outline,
-          ),
-          const SizedBox(height: 12),
-          const Text('登录哔咔账号后，这里会显示你收藏的本子', textAlign: TextAlign.center),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _mail,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: '邮箱',
-              hintText: '注册时填的邮箱，不是账号名',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _pass,
-            obscureText: true,
-            onSubmitted: (_) => _doLogin(),
-            decoration: const InputDecoration(
-              labelText: '密码',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _loggingIn ? null : _doLogin,
-            child: Text(_loggingIn ? '登录中…' : '登录'),
-          ),
-          if (_loginError != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _loginError!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            '登录信息会留在本机，之后 token 过期会自动重登',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildLogin() => _LoginPanel(
+    user: _mail,
+    password: _pass,
+    busy: _loggingIn,
+    error: _loginError,
+    onLogin: _doLogin,
+    isPica: true,
+  );
 
   Widget _buildFavorites(String account) {
     return Column(
@@ -681,7 +708,9 @@ class _PicaFavoritesState extends State<_PicaFavorites> {
           return false;
         },
         child: ListView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(
+            bottom: 24 + MediaQuery.paddingOf(context).bottom,
+          ),
           itemCount: _items.length + (_loading ? 1 : 0),
           itemBuilder: (context, index) {
             if (index >= _items.length) {

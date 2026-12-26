@@ -2,6 +2,11 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/surfaces.dart';
+
+import '../widgets/press_row.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../app_info.dart';
@@ -20,7 +25,13 @@ class AboutPage extends StatefulWidget {
 
 class _AboutPageState extends State<AboutPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final _tabs = SectionTabController(length: 3, vsync: this);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tabs.reduceMotion = MediaQuery.disableAnimationsOf(context);
+  }
 
   @override
   void dispose() {
@@ -32,14 +43,7 @@ class _AboutPageState extends State<AboutPage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: '公告'),
-            Tab(text: '说明'),
-            Tab(text: '关于软件'),
-          ],
-        ),
+        SectionTabs(controller: _tabs, labels: const ['公告', '说明', '关于软件']),
         Expanded(
           child: TabBarView(
             controller: _tabs,
@@ -61,33 +65,35 @@ class _Announcements extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: Changelog.entries.length,
       itemBuilder: (context, index) {
         final entry = Changelog.entries[index];
         final isCurrent = entry.version == AppInfo.version;
 
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          elevation: 0,
-          color: isCurrent
-              ? scheme.primaryContainer
-              : scheme.surfaceContainerLow,
+        return PressRow(
+          margin: const EdgeInsets.symmetric(horizontal: 8),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'v${entry.version}',
+                      isCurrent ? AppInfo.versionText : 'v${entry.version}',
                       style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     if (isCurrent) ...[
-                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
@@ -107,7 +113,6 @@ class _Announcements extends StatelessWidget {
                         ),
                       ),
                     ],
-                    const Spacer(),
                     Text(
                       entry.date,
                       style: TextStyle(fontSize: 12, color: scheme.outline),
@@ -198,7 +203,12 @@ class _Guide extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: UsageGuide.tips.length,
       itemBuilder: (context, index) {
         final tip = UsageGuide.tips[index];

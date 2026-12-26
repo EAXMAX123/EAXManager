@@ -1,3 +1,5 @@
+import 'app_motion.dart';
+
 import 'package:flutter/material.dart';
 
 class PressRow extends StatelessWidget {
@@ -25,7 +27,9 @@ class PressRow extends StatelessWidget {
               ),
             ),
           ),
-          child: child,
+          child: child is InkWell || child is ListTile
+              ? MotionPress(scale: .984, child: child)
+              : child,
         ),
       ),
     );

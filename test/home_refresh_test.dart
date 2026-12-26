@@ -41,6 +41,8 @@ class FakeSource implements ComicSource {
   final searches = <PendingRequest>[];
   final ranks = <PendingRequest>[];
   bool failReady = false;
+  List<RankOption> categories = [];
+  String? lastCategory;
 
   @override
   String get key => 'jm';
@@ -52,7 +54,7 @@ class FakeSource implements ComicSource {
     RankOption('week', '本周'),
   ];
   @override
-  List<RankOption> rankCategories(String time) => [];
+  List<RankOption> rankCategories(String time) => categories;
   @override
   Future<bool> ready() async {
     if (failReady) throw const SourceException('ready failed');
@@ -76,6 +78,7 @@ class FakeSource implements ComicSource {
     String category = '',
     int page = 1,
   }) {
+    lastCategory = category;
     final request = PendingRequest(time, page, SearchMode.site);
     ranks.add(request);
     return request.response.future;
@@ -108,6 +111,66 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
   }
+
+  testWidgets(
+    'opening discovery is passive and a late response cannot undo clear',
+    (tester) async {
+      await showHome(tester);
+      await tester.pumpAndSettle();
+      expect(source.ranks, isEmpty);
+      expect(source.searches, isEmpty);
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('本周榜'), findsOneWidget);
+      await search(tester, 'pending');
+      await tester.tap(find.byTooltip('清空搜索'));
+      await tester.pump();
+      source.searches.single.complete('late');
+      await tester.pumpAndSettle();
+      expect(find.text('late-0'), findsNothing);
+      expect(find.text('本周榜'), findsOneWidget);
+      expect(source.ranks, isEmpty);
+    },
+  );
+
+  testWidgets('a discovery category selects the right ranking in one request', (
+    tester,
+  ) async {
+    source.categories = const [
+      RankOption('all', '全部'),
+      RankOption('single', '单本'),
+    ];
+    await showHome(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('单本').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(source.ranks.single.query, 'week');
+    expect(source.lastCategory, 'single');
+    source.ranks.single.complete('weekly');
+    await tester.pumpAndSettle();
+    expect(find.text('weekly-0'), findsOneWidget);
+    expect(source.searches, isEmpty);
+  });
+
+  testWidgets('narrow phone supports every search scope via a single menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 660);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await showHome(tester);
+    await tester.tap(find.byTooltip('搜索范围'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '登场角色'));
+    await tester.pumpAndSettle();
+    await search(tester, 'example');
+    expect(source.searches.single.mode, SearchMode.actor);
+    source.searches.single.complete('actor');
+    await tester.pumpAndSettle();
+    expect(find.text('actor-0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('new search wins even when an older response finishes later', (
     tester,

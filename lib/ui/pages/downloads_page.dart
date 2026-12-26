@@ -1,11 +1,15 @@
 /// 下载管理页：队列、进度、暂停/继续/重试、清理
 library;
 
+import '../widgets/app_motion.dart';
+
 import 'package:flutter/material.dart';
 
 import '../widgets/press_row.dart';
 import '../theme.dart';
-import '../widgets/transfer_meter.dart';
+import '../widgets/transfer_ring.dart';
+import '../widgets/glass_segments.dart';
+import '../widgets/surfaces.dart';
 
 import '../../data/app_database.dart';
 import '../../state/app_services.dart';
@@ -63,61 +67,63 @@ class _DownloadsPageState extends State<DownloadsPage> {
         )
         .toList();
 
-    if (all.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.download_outlined,
-              size: 56,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '还没有下载任务',
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
-            ),
-          ],
-        ),
-      );
-    }
-
     return Column(
       children: [
-        SizedBox(
-          height: 48,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            children: [
-              for (final e in ['全部', '进行中', '已完成', '失败'].asMap().entries)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(e.value),
-                    selected: _filter == e.key,
-                    onSelected: (_) => setState(() => _filter = e.key),
-                  ),
-                ),
-            ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 496),
+              child: GlassSegments(
+                labels: const ['全部', '进行中', '已完成', '失败'],
+                index: _filter,
+                onChanged: (i) => setState(() => _filter = i),
+              ),
+            ),
           ),
         ),
-        _header(manager),
-        const Divider(height: 1),
-        Expanded(
-          child: tasks.isEmpty
-              ? const Center(child: Text("没有符合条件的任务"))
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: tasks.length,
-                  itemBuilder: (context, index) => PressRow(
-                    margin: const EdgeInsets.symmetric(horizontal: 20),
-                    key: ValueKey(tasks[index].id),
-                    child: _TaskTile(task: tasks[index], manager: manager),
-                  ),
-                ),
-        ),
+        if (all.isEmpty)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
+              child: QuietState(
+                icon: Icons.downloading_rounded,
+                title: '还没有下载任务',
+                message: '在作品详情中选择章节，下载进度会显示在这里。',
+              ),
+            ),
+          )
+        else ...[
+          _header(manager),
+          const Divider(height: 1),
+          Expanded(
+            child: ListMotion(
+              trigger: _filter,
+              child: tasks.isEmpty
+                  ? const Center(child: Text("没有符合条件的任务"))
+                  : ListView.builder(
+                      padding: EdgeInsets.only(
+                        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      itemCount: tasks.length,
+                      itemBuilder: (context, index) => MotionItem(
+                        key: ValueKey(tasks[index].id),
+                        index: index,
+                        child: PressRow(
+                          margin: const EdgeInsets.symmetric(horizontal: 20),
+                          child: _TaskTile(
+                            task: tasks[index],
+                            manager: manager,
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -128,12 +134,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final pending = manager.pendingCount;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+      padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              '下载中 $active   ·   等待 $pending',
+              '下载中 $active    等待 $pending',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -176,68 +182,84 @@ class _TaskTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
+    final running = task.status == DownloadStatus.running;
+    final paused = task.status == DownloadStatus.paused;
+    final done = task.status == DownloadStatus.done;
+    final failed = task.status == DownloadStatus.failed;
+    final name = task.chapterTitle.trim();
+    final percent = (task.progress.clamp(0.0, 1.0) * 100).round();
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.albumTitle.isEmpty ? task.chapterTitle : task.albumTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Row(
                   children: [
-                    Flexible(
+                    SourceBadge(source: task.source),
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        task.albumTitle.isEmpty
-                            ? task.chapterTitle
-                            : task.albumTitle,
+                        '第 ${task.chapterIndex} 话${name.isEmpty || name == '第 ${task.chapterIndex} 话' ? '' : ' · $name'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: MediaQuery.sizeOf(context).width * 0.26,
-                      ),
-                      child: SourceBadge(source: task.source),
                     ),
                   ],
                 ),
-              ),
-              _actions(context),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            task.chapterTitle.trim().isEmpty ||
-                    task.chapterTitle.trim() == '第 ${task.chapterIndex} 话'
-                ? '第 ${task.chapterIndex} 话'
-                : '第 ${task.chapterIndex} 话 · ${task.chapterTitle}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: scheme.outline),
-          ),
-          if (task.status == DownloadStatus.running ||
-              task.status == DownloadStatus.paused)
-            TransferMeter(
-              progress: task.progress,
-              paused: task.status == DownloadStatus.paused,
-            ),
-          const SizedBox(height: 4),
-          Text(
-            _statusText(),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: task.status == DownloadStatus.done
-                  ? AppTheme.success(context)
-                  : task.status == DownloadStatus.failed
-                  ? scheme.error
-                  : scheme.outline,
+                const SizedBox(height: 6),
+                Text(
+                  '${_statusText()}${(running || paused) && task.total > 0 ? '   $percent%' : ''}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: done
+                        ? AppTheme.success(context)
+                        : failed
+                        ? scheme.error
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
+          const SizedBox(width: 8),
+          TransferRing(
+            state: switch (task.status) {
+              DownloadStatus.running => TransferState.running,
+              DownloadStatus.paused => TransferState.paused,
+              DownloadStatus.failed => TransferState.failed,
+              DownloadStatus.done => TransferState.done,
+              DownloadStatus.pending => TransferState.waiting,
+            },
+            fraction: done ? 1 : task.progress,
+            label: done
+                ? '已完成'
+                : failed
+                ? '重试'
+                : paused
+                ? '继续'
+                : '暂停',
+            onTap: done
+                ? null
+                : paused || failed
+                ? () => manager.retryTask(task.id)
+                : () => manager.cancelTask(task.id),
+          ),
+          if (done || failed)
+            IconButton(
+              icon: const Icon(Icons.close_rounded, size: 19),
+              tooltip: done ? '移除记录' : '移除',
+              onPressed: () => manager.deleteTask(task.id),
+            ),
         ],
       ),
     );
@@ -256,46 +278,6 @@ class _TaskTile extends StatelessWidget {
         return '已完成 ${task.done} 张${task.error.isEmpty ? '' : '（${task.error}）'}';
       case DownloadStatus.failed:
         return '失败：${task.error}';
-    }
-  }
-
-  Widget _actions(BuildContext context) {
-    switch (task.status) {
-      case DownloadStatus.pending:
-      case DownloadStatus.running:
-        return IconButton(
-          icon: const Icon(Icons.pause_circle_outline),
-          tooltip: '暂停',
-          onPressed: () => manager.cancelTask(task.id),
-        );
-      case DownloadStatus.paused:
-        return IconButton(
-          icon: const Icon(Icons.play_circle_outline),
-          tooltip: '继续',
-          onPressed: () => manager.retryTask(task.id),
-        );
-      case DownloadStatus.failed:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: '重试',
-              onPressed: () => manager.retryTask(task.id),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: '移除',
-              onPressed: () => manager.deleteTask(task.id),
-            ),
-          ],
-        );
-      case DownloadStatus.done:
-        return IconButton(
-          icon: const Icon(Icons.delete_outline),
-          tooltip: '移除记录',
-          onPressed: () => manager.deleteTask(task.id),
-        );
     }
   }
 }

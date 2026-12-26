@@ -5,35 +5,36 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'widgets/app_motion.dart';
+
 import '../data/settings_store.dart' show AppSettings;
 
 class AppTheme {
   AppTheme._();
-
   static const String navigationAssetDir = 'assets/navigation';
-
   static ThemeData build({required Brightness brightness, required int seed}) {
     final dark = brightness == Brightness.dark;
     final generated = ColorScheme.fromSeed(
       seedColor: Color(seed),
       brightness: brightness,
     );
-    final canvas = dark ? const Color(0xff0b0b0d) : Colors.white;
-    final surface = dark ? const Color(0xff151518) : Colors.white;
+
+    final canvas = dark ? const Color(0xff101013) : const Color(0xfff5f5f8);
+    final surface = dark ? const Color(0xff1d1d21) : Colors.white;
     final ink = dark ? Colors.white : const Color(0xff0b0b0d);
     final body = dark ? const Color(0xffe6e6ea) : const Color(0xff1d1d21);
     final meta = dark ? const Color(0xffa0a0a6) : const Color(0xff5c5c61);
     final line = dark ? const Color(0xff2a2a2e) : const Color(0xffdedede);
     final rule = dark ? const Color(0xff3a3a3f) : const Color(0xffc9c9cc);
-    final bone = dark ? const Color(0xff1e1d1a) : const Color(0xfff4f1ea);
+    final bone = dark ? const Color(0xff2a2a2f) : const Color(0xffeef1f5);
     final accent = seed != AppSettings.defaultThemeSeed
         ? generated.primary
         : dark
-        ? const Color(0xff4d6bff)
+        ? const Color(0xff78b7ff)
         : const Color(AppSettings.defaultThemeSeed);
     final scheme = generated.copyWith(
-      primary: ink,
-      onPrimary: canvas,
+      primary: accent,
+      onPrimary: dark ? const Color(0xff090a0d) : Colors.white,
       primaryContainer: bone,
       onPrimaryContainer: ink,
       secondary: ink,
@@ -97,12 +98,12 @@ class AppTheme {
       color: ink,
     );
     final text = t.copyWith(
-      headlineLarge: heavy(30),
+      headlineLarge: heavy(32).copyWith(letterSpacing: -.65),
       headlineMedium: heavy(28),
       headlineSmall: heavy(24),
       titleLarge: heavy(21),
-      titleMedium: heavy(16),
-      titleSmall: heavy(15),
+      titleMedium: heavy(16).copyWith(fontWeight: FontWeight.w600),
+      titleSmall: heavy(15).copyWith(fontWeight: FontWeight.w600),
       bodyLarge: t.bodyLarge!.copyWith(
         fontSize: 16,
         height: 1.45,
@@ -137,10 +138,17 @@ class AppTheme {
     final edge = BorderSide(color: line);
     OutlineInputBorder field(Color color, [double width = 1]) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          ...const PageTransitionsTheme().builders,
+          TargetPlatform.windows: const WindowPageMotion(),
+          TargetPlatform.linux: const WindowPageMotion(),
+        },
+      ),
       textTheme: text,
       appBarTheme: AppBarThemeData(
         backgroundColor: canvas,
@@ -157,7 +165,9 @@ class AppTheme {
         elevation: 0,
         color: surface,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-        shape: const Border(),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
       ),
       listTileTheme: ListTileThemeData(
         iconColor: meta,
@@ -167,12 +177,15 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: quiet,
+        fillColor: Color.alphaBlend(
+          ink.withValues(alpha: dark ? .09 : .052),
+          canvas,
+        ),
         enabledBorder: field(Colors.transparent),
         focusedBorder: field(accent, 1.4),
         border: field(rule),
         hintStyle: text.bodyMedium?.copyWith(color: meta),
-        prefixIconColor: ink,
+        prefixIconColor: meta,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 12,
@@ -184,8 +197,8 @@ class AppTheme {
         ),
         side: BorderSide.none,
         backgroundColor: quiet,
-        selectedColor: ink,
-        secondarySelectedColor: ink,
+        selectedColor: accent,
+        secondarySelectedColor: accent,
         labelStyle: TextStyle(
           fontFamily: t.bodyMedium?.fontFamily,
           fontSize: 13,
@@ -193,7 +206,7 @@ class AppTheme {
           color: body,
         ),
         secondaryLabelStyle: TextStyle(
-          color: canvas,
+          color: scheme.onPrimary,
           fontSize: 13,
           fontWeight: FontWeight.w700,
           fontFamily: t.bodyMedium?.fontFamily,
@@ -232,14 +245,32 @@ class AppTheme {
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: accent,
         linearTrackColor: line,
-        borderRadius: BorderRadius.zero,
+        borderRadius: BorderRadius.circular(8),
       ),
       sliderTheme: base.sliderTheme.copyWith(
         activeTrackColor: accent,
-        thumbColor: ink,
+        thumbColor: Colors.white,
+        trackHeight: 4,
         inactiveTrackColor: line,
       ),
-      dividerTheme: DividerThemeData(color: line, thickness: 1, space: 1),
+      switchTheme: SwitchThemeData(
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? accent
+              : ink.withValues(alpha: .18),
+        ),
+        thumbIcon: const WidgetStatePropertyAll(
+          Icon(Icons.circle, color: Colors.white, size: 1),
+        ),
+      ),
+      splashFactory: NoSplash.splashFactory,
+      dividerTheme: DividerThemeData(
+        color: ink.withValues(alpha: .10),
+        thickness: .6,
+        space: 1,
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: surface,
         titleTextStyle: heavy(20),
@@ -257,6 +288,7 @@ class AppTheme {
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         backgroundColor: surface,
         showDragHandle: true,
+        constraints: const BoxConstraints(maxWidth: 580),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
         ),
@@ -275,7 +307,6 @@ class AppTheme {
     required Widget child,
   }) {
     if (!hasBackgroundImage(imagePath)) return child;
-
     return Stack(
       fit: StackFit.expand,
       children: [

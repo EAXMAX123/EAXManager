@@ -358,7 +358,16 @@ class Changelog {
   );
 
   /// 手机版是完整历史；电脑版构建时把 1.2.0 换成电脑版自己的公告
-  static List<ChangeEntry> get entries => _buildVersion.isEmpty
+  static List<ChangeEntry> get entries => [
+    const ChangeEntry(
+      version: '2.0.0',
+      date: '2026-12-26',
+      summary: '重新设计导航、书架、下载与阅读界面',
+      features: ['切换标签、按压按钮和刷新列表时增加过渡动效。可在设置的「外观」中开启「减少动态效果」。'],
+    ),
+    ..._previous,
+  ];
+  static List<ChangeEntry> get _previous => _buildVersion.isEmpty
       ? _mobileEntries
       : [
           ChangeEntry(

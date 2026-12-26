@@ -1,4 +1,4 @@
-/// 阅读器：纵向滚动 + 音量键翻页 + 点击放大 + 进度记忆 + 章节切换
+/// 阅读器：纵向滚动 + 音量键翻页 + 双击放大 + 进度记忆 + 章节切换
 ///
 /// 阅读方向支持三种模式（持久化到 shared_preferences）：
 ///   - vertical：纵向连续滚动（默认，保持原有行为）
@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+
+import '../widgets/app_motion.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +24,9 @@ import '../../services/reading_progress_writer.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
 import '../widgets/reading_strip.dart';
+import '../widgets/surfaces.dart';
+
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 
 /// 阅读方向（三种显式模式，不再依赖系统 locale）
 enum ReadingMode { vertical, horizontalLeftToRight, horizontalRightToLeft }
@@ -69,6 +74,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
   bool _showOverlay = true;
+  final _scrub = ValueNotifier<double?>(null);
 
   int _currentIndex = 0;
   int _targetIndex = 0;
@@ -133,6 +139,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       PlatformService.setVolumeKeyEnabled(false);
     }
     _saveThrottle?.cancel();
+    _scrub.dispose();
     _scroll.dispose();
     _pageController?.dispose();
     super.dispose();
@@ -483,6 +490,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         high = mid - 1;
       }
     }
+    // 最后一页比视口短时，滚动到底仍应显示并记住末页。
+    if (_scroll.position.extentBefore > .5 &&
+        _scroll.position.extentAfter < .5) {
+      found = _files.length - 1;
+    }
     if (_currentIndex != found) setState(() => _currentIndex = found);
   }
 
@@ -536,6 +548,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       PageRouteBuilder(
         opaque: false,
         barrierColor: Colors.black,
+        transitionDuration: AppMotion.duration(context),
+        reverseTransitionDuration: AppMotion.duration(context, AppMotion.quick),
+        transitionsBuilder: (context, animation, secondary, child) =>
+            FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: animation
+                    .drive(CurveTween(curve: AppMotion.ease))
+                    .drive(Tween(begin: .94, end: 1.0)),
+                child: child,
+              ),
+            ),
         pageBuilder: (_, _, _) =>
             _ZoomViewer(files: _files, initialIndex: index, reverse: _isRtl),
       ),
@@ -589,15 +613,22 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       child: Scaffold(
         backgroundColor: Colors.black,
         body: GestureDetector(
-          onTap: () => setState(() => _showOverlay = !_showOverlay),
+          onTap: _toggleOverlay,
           child: Focus(
             autofocus: true,
             onKeyEvent: _onKeyEvent,
             child: Stack(
               children: [
                 Positioned.fill(child: _buildContent()),
-                if (_showOverlay) _buildTopBar(),
-                if (_showOverlay) _buildBottomBar(),
+                _overlay(top: true, child: _buildTopBar()),
+                if (_files.isNotEmpty)
+                  _overlay(
+                    top: false,
+                    child: ValueListenableBuilder<double?>(
+                      valueListenable: _scrub,
+                      builder: (context, value, _) => _buildBottomBar(value),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -654,7 +685,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           height: height,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => _openZoom(index),
+            onTap: _toggleOverlay,
+            onDoubleTap: () => _openZoom(index),
             child: Image.file(
               _files[index],
               fit: BoxFit.contain,
@@ -683,7 +715,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       itemBuilder: (context, index) {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => _openZoom(index),
+          onTap: _toggleOverlay,
+          onDoubleTap: () => _openZoom(index),
           child: Center(
             child: Image.file(
               _files[index],
@@ -700,48 +733,132 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildTopBar() {
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
-      child: Container(
-        padding: EdgeInsets.only(
-          top: MediaQuery.of(context).padding.top + 4,
-          bottom: 8,
-          left: 8,
-          right: 8,
+  void _toggleOverlay() {
+    if (_scrub.value == null) setState(() => _showOverlay = !_showOverlay);
+  }
+
+  void _seekTo(int index) {
+    if (_files.isEmpty) return;
+    final target = index.clamp(0, _files.length - 1);
+    _scrub.value = null;
+    _targetIndex = target;
+    if (_isHorizontal) {
+      if (_pageController?.hasClients ?? false) {
+        _pageController!.jumpToPage(target);
+      }
+    } else if (_scroll.hasClients && _startOffsets.length == _files.length) {
+      final position = _scroll.position;
+      _scroll.jumpTo(
+        _startOffsets[target].clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
         ),
-        decoration: const BoxDecoration(color: Colors.black87),
+      );
+    }
+  }
+
+  Widget _overlay({required bool top, required Widget child}) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 245);
+    return Positioned(
+      left: 12,
+      right: 12,
+      top: top ? 10 : null,
+      bottom: top ? null : 10,
+      child: SafeArea(
+        top: top,
+        bottom: !top,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: IgnorePointer(
+              ignoring: !_showOverlay,
+              child: ExcludeFocus(
+                excluding: !_showOverlay,
+                child: AnimatedSlide(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  offset: _showOverlay
+                      ? Offset.zero
+                      : Offset(0, top ? -.78 : .64),
+                  child: AnimatedOpacity(
+                    opacity: _showOverlay ? 1 : 0,
+                    duration: duration,
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    return FrostedPanel(
+      dark: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              tooltip: '返回',
+              icon: const Icon(
+                CupertinoIcons.chevron_back,
+                color: Colors.white,
+              ),
               onPressed: _exit,
             ),
             Expanded(
-              child: Text(
-                widget.albumTitle,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: Colors.white),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.albumTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: Colors.white, fontSize: 15),
+                  ),
+                  Text(
+                    '第 ${widget.chapterIndex} 话',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
               ),
             ),
-            Text(
-              _files.isEmpty
-                  ? '第 ${widget.chapterIndex} 话'
-                  : '第 ${widget.chapterIndex} 话  ${_currentIndex + 1}/${_files.length}',
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 12,
-                fontFeatures: [FontFeature.tabularFigures()],
+            if (_files.isNotEmpty)
+              IconButton(
+                tooltip: '放大',
+                icon: const Icon(
+                  CupertinoIcons.zoom_in,
+                  color: Colors.white,
+                  size: 21,
+                ),
+                onPressed: () => _openZoom(_currentIndex),
               ),
-            ),
+            if (_desktop)
+              IconButton(
+                tooltip: '切换全屏',
+                icon: const Icon(
+                  CupertinoIcons.fullscreen,
+                  color: Colors.white,
+                  size: 19,
+                ),
+                onPressed: _toggleFullScreen,
+              ),
             if (!Platform.isWindows)
               PopupMenuButton<ReadingMode>(
                 tooltip: '阅读方向',
-                icon: const Icon(Icons.swap_horiz, color: Colors.white),
+                icon: const Icon(
+                  CupertinoIcons.arrow_left_right,
+                  color: Colors.white,
+                ),
                 onSelected: (mode) => unawaited(_changeMode(mode)),
                 itemBuilder: (context) => [
                   CheckedPopupMenuItem<ReadingMode>(
@@ -767,78 +884,158 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildBottomBar() {
-    return Positioned(
-      bottom: 0,
-      left: 0,
-      right: 0,
-      child: Container(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).padding.bottom + 4,
-          top: 0,
+  Widget _buildBottomBar(double? scrub) {
+    final index = scrub?.round() ?? _currentIndex;
+    final fraction =
+        (scrub ?? _currentIndex.toDouble()) /
+        (_files.length > 1 ? _files.length - 1 : 1);
+    final compact = MediaQuery.sizeOf(context).height < 420;
+    const figures = TextStyle(
+      color: Colors.white,
+      fontSize: 13,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    final previous = IconButton(
+      icon: const Icon(CupertinoIcons.backward_end_fill, size: 19),
+      tooltip: '上一话',
+      color: Colors.white,
+      disabledColor: Colors.white30,
+      onPressed: widget.chapterIndex > 1 ? () => _switchChapter(-1) : null,
+    );
+    final next = IconButton(
+      icon: const Icon(CupertinoIcons.forward_end_fill, size: 19),
+      tooltip: '下一话',
+      color: Colors.white,
+      disabledColor: Colors.white30,
+      onPressed:
+          widget.chapterCount == 0 || widget.chapterIndex < widget.chapterCount
+          ? () => _switchChapter(1)
+          : null,
+    );
+    final slider = Directionality(
+      textDirection: _isRtl ? TextDirection.rtl : TextDirection.ltr,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          overlayColor: Colors.white24,
+          trackHeight: 4,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+          showValueIndicator: ShowValueIndicator.never,
         ),
-        decoration: const BoxDecoration(color: Colors.black87),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_files.isNotEmpty)
-              LinearProgressIndicator(
-                minHeight: 3,
-                value: ((_currentIndex + 1) / _files.length).clamp(0.0, 1.0),
-                backgroundColor: Colors.white24,
-              ),
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceEvenly,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton.icon(
-                    onPressed: () => _switchChapter(-1),
-                    icon: const Icon(Icons.chevron_left, color: Colors.white),
-                    label: const Text(
-                      '上一话',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      if (_isHorizontal) {
-                        _pageHorizontalTo(0);
-                      } else if (_scroll.hasClients) {
-                        setState(() {
-                          _initialIndex = 0;
-                          _currentIndex = 0;
-                          _targetIndex = 0;
-                          _metricsWidth = 0;
-                        });
-                        _scroll.jumpTo(0);
-                        unawaited(_saveProgress());
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.vertical_align_top_outlined,
-                      color: Colors.white,
-                    ),
-                    label: const Text(
-                      '顶部',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _switchChapter(1),
-                    icon: const Icon(Icons.chevron_right, color: Colors.white),
-                    label: const Text(
-                      '下一话',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        child: Slider(
+          activeColor: Colors.white,
+          inactiveColor: Colors.white24,
+          value: scrub ?? index.toDouble(),
+          max: (_files.length > 1 ? _files.length - 1 : 1).toDouble(),
+          semanticFormatterCallback: (v) =>
+              '第 ${v.round() + 1} 页，共 ${_files.length} 页',
+          onChanged: _files.length < 2 ? null : (v) => _scrub.value = v,
+          onChangeEnd: (v) => _seekTo(v.round()),
         ),
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!compact)
+          MotionSwap(
+            alignment: Alignment.bottomCenter,
+            distance: .16,
+            scale: .84,
+            child: scrub == null
+                ? const SizedBox.shrink()
+                : AnimatedAlign(
+                    alignment: Alignment(
+                      (_isRtl ? 1 - 2 * fraction : 2 * fraction - 1) * .72 -
+                          .07,
+                      0,
+                    ),
+                    duration: AppMotion.duration(
+                      context,
+                      const Duration(milliseconds: 85),
+                    ),
+                    curve: Curves.easeOutQuad,
+                    heightFactor: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: FrostedPanel(
+                        dark: true,
+                        radius: 14,
+                        child: Padding(
+                          padding: const EdgeInsets.all(5),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.file(
+                              _files[index],
+                              width: 88,
+                              height: 116,
+                              fit: BoxFit.contain,
+                              cacheWidth: 170,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) => const SizedBox(
+                                width: 88,
+                                height: 116,
+                                child: Center(
+                                  child: Text(
+                                    '无法预览',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        FrostedPanel(
+          dark: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    if (compact) previous,
+                    Expanded(child: slider),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        '${index + 1} / ${_files.length}',
+                        style: figures,
+                      ),
+                    ),
+                    if (compact) next,
+                  ],
+                ),
+                if (!compact)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      previous,
+                      Flexible(
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => _seekTo(0),
+                          child: const Text(
+                            '回到第 1 页',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      next,
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

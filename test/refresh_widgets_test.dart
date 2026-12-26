@@ -67,9 +67,20 @@ void main() {
             .first;
         expect(
           tester.widget<FadeTransition>(entrance).opacity.value,
-          closeTo(reducedMotion ? 1.0 : 0.88, 0.001),
+          closeTo(reducedMotion ? 1.0 : 0.0, 0.001),
         );
         final entranceY = tester.getTopLeft(secondPage).dy;
+        final entranceX = tester.getTopLeft(secondPage).dx;
+        if (!reducedMotion) {
+          expect(find.text('first:1:false:false'), findsOneWidget);
+          expect(find.text('first').hitTestable(), findsNothing);
+          await tester.pump(const Duration(milliseconds: 90));
+          expect(
+            tester.widget<FadeTransition>(entrance).opacity.value,
+            inExclusiveRange(0, 1),
+          );
+          expect(tester.getTopLeft(secondPage).dx, lessThan(entranceX));
+        }
         await tester.pumpAndSettle();
         expect(secondPage, findsOneWidget);
         expect(

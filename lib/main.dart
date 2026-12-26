@@ -72,11 +72,11 @@ class _StartupGateState extends State<_StartupGate> {
       title: AppInfo.name,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFE4588F)),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0066D6)),
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFE4588F),
+          seedColor: const Color(0xFF0066D6),
           brightness: Brightness.dark,
         ),
       ),

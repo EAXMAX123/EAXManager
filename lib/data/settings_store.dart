@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppSettings {
-  static const defaultThemeSeed = 0xFF0A32FF;
+  static const defaultThemeSeed = 0xFF0066D6;
   const AppSettings({
     this.downloadDir = '',
     this.picaDir = '',
@@ -26,6 +26,7 @@ class AppSettings {
     this.maxConcurrentImages = 5,
     this.jpegQuality = 95,
     this.volumeKeyPageTurn = true,
+    this.reduceMotion = false,
     this.sharePdfWithPassword = false,
     this.sharePdfPassword = '',
     this.showCoverInList = true,
@@ -113,6 +114,7 @@ class AppSettings {
 
   /// 阅读器是否支持音量键翻页
   final bool volumeKeyPageTurn;
+  final bool reduceMotion;
 
   /// 分享的 PDF 是否加打开密码
   final bool sharePdfWithPassword;
@@ -209,6 +211,7 @@ class AppSettings {
     int? maxConcurrentImages,
     int? jpegQuality,
     bool? volumeKeyPageTurn,
+    bool? reduceMotion,
     bool? sharePdfWithPassword,
     String? sharePdfPassword,
     bool? showCoverInList,
@@ -249,6 +252,7 @@ class AppSettings {
     maxConcurrentImages: maxConcurrentImages ?? this.maxConcurrentImages,
     jpegQuality: jpegQuality ?? this.jpegQuality,
     volumeKeyPageTurn: volumeKeyPageTurn ?? this.volumeKeyPageTurn,
+    reduceMotion: reduceMotion ?? this.reduceMotion,
     sharePdfWithPassword: sharePdfWithPassword ?? this.sharePdfWithPassword,
     sharePdfPassword: sharePdfPassword ?? this.sharePdfPassword,
     showCoverInList: showCoverInList ?? this.showCoverInList,
@@ -292,6 +296,7 @@ class AppSettings {
     'maxConcurrentImages': maxConcurrentImages,
     'jpegQuality': jpegQuality,
     'volumeKeyPageTurn': volumeKeyPageTurn,
+    'reduceMotion': reduceMotion,
     'sharePdfWithPassword': sharePdfWithPassword,
     'sharePdfPassword': sharePdfPassword,
     'showCoverInList': showCoverInList,
@@ -336,6 +341,7 @@ class AppSettings {
     maxConcurrentImages: json['maxConcurrentImages'] as int? ?? 5,
     jpegQuality: json['jpegQuality'] as int? ?? 95,
     volumeKeyPageTurn: json['volumeKeyPageTurn'] as bool? ?? true,
+    reduceMotion: json['reduceMotion'] as bool? ?? false,
     sharePdfWithPassword: json['sharePdfWithPassword'] as bool? ?? false,
     sharePdfPassword: json['sharePdfPassword'] as String? ?? '',
     showCoverInList: json['showCoverInList'] as bool? ?? true,

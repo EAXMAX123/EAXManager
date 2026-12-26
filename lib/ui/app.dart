@@ -15,11 +15,11 @@ import 'pages/home_page.dart';
 import 'pages/library_page.dart';
 import 'pages/settings_page.dart';
 import 'theme.dart';
+import 'widgets/app_motion.dart';
 import 'widgets/changelog_dialog.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/mascot_navigation_bar.dart';
 import 'widgets/retained_tabs.dart';
-
 import 'widgets/update_download_dialog.dart';
 
 class JmReaderApp extends StatelessWidget {
@@ -33,7 +33,22 @@ class JmReaderApp extends StatelessWidget {
         return MaterialApp(
           title: AppInfo.name,
           debugShowCheckedModeBanner: false,
-          themeAnimationDuration: const Duration(milliseconds: 200),
+          themeAnimationDuration:
+              settings.reduceMotion ||
+                  (MediaQuery.maybeOf(context)?.disableAnimations ?? false)
+              ? Duration.zero
+              : AppMotion.glide,
+          themeAnimationCurve: AppMotion.ease,
+          builder: (context, child) {
+            final data = MediaQuery.of(context);
+            return MediaQuery(
+              data: data.copyWith(
+                disableAnimations:
+                    settings.reduceMotion || data.disableAnimations,
+              ),
+              child: child!,
+            );
+          },
           themeMode: switch (settings.themeMode) {
             'light' => ThemeMode.light,
             'dark' => ThemeMode.dark,
@@ -49,7 +64,6 @@ class JmReaderApp extends StatelessWidget {
           ),
           home: AppTheme.backgroundDecor(
             imagePath: settings.backgroundColor,
-
             // 电脑上套一层自绘标题栏（最小化/最大化/关闭），手机不需要
             child: PlatformService.isDesktop
                 ? const DesktopWindowFrame(child: RootShell())
@@ -214,21 +228,31 @@ class _RootShellState extends State<RootShell> {
 
   @override
   Widget build(BuildContext context) {
-    // 设置了背景图时才把页面背景透明化去透出底图；
-    // 否则保持主题底色，避免露出 Android 窗口背景（深色模式下是纯黑）
     final settingsNow = AppServices.I.settings.value;
     final hasImage = AppTheme.hasBackgroundImage(settingsNow.backgroundColor);
     // 电脑上窗口是横着的，导航放左边比压在底下顺手，也能少占一条边
     final wide = MediaQuery.sizeOf(context).width >= 900;
 
+    // Constrain each page independently. A narrower page must not reflow the
+    // hidden shelf (or its outgoing frame) when the selected tab changes.
+    Widget page(Widget child, {double width = 880}) => wide
+        ? Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: SizedBox.expand(child: child),
+            ),
+          )
+        : child;
+
     final content = RetainedTabs(
       index: _index,
       builders: [
-        (_) => const HomePage(),
-        (_) => const LibraryPage(),
-        (_) => const DownloadsPage(),
-        (_) => const SettingsPage(),
-        (_) => const AboutPage(),
+        (_) => page(const HomePage(), width: 1240),
+        (_) => page(const LibraryPage(), width: 1240),
+        (_) => page(const DownloadsPage()),
+        (_) => page(const SettingsPage()),
+        (_) => page(const AboutPage()),
       ],
     );
 
@@ -248,25 +272,25 @@ class _RootShellState extends State<RootShell> {
               onDestinationSelected: select,
             ),
             VerticalDivider(
-              width: 1,
-              thickness: 1,
+              width: .7,
+              thickness: .7,
               color: Theme.of(context).dividerColor.withValues(alpha: 0.4),
             ),
             Expanded(
               child: Column(
                 children: [
-                  _desktopHeader(context, hasImage),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: _index == 0 || _index == 1 ? 1240 : 880,
-                        ),
-                        child: content,
+                  Align(
+                    alignment: Alignment.center,
+                    child: AnimatedContainer(
+                      duration: AppMotion.duration(context),
+                      curve: AppMotion.ease,
+                      constraints: BoxConstraints(
+                        maxWidth: _index == 0 || _index == 1 ? 1240 : 880,
                       ),
+                      child: _desktopHeader(context, hasImage),
                     ),
                   ),
+                  Expanded(child: content),
                 ],
               ),
             ),
@@ -275,34 +299,37 @@ class _RootShellState extends State<RootShell> {
       );
     }
 
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final compact = keyboard || MediaQuery.sizeOf(context).height < 520;
     return Scaffold(
+      extendBody: true,
       backgroundColor: hasImage ? Colors.transparent : null,
-      appBar: AppBar(
-        title: _pageTitle(context),
-
-        backgroundColor: hasImage ? Colors.transparent : null,
-        toolbarHeight: 62,
-        titleSpacing: 20,
-        centerTitle: false,
-        titleTextStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontSize: 24,
-          fontWeight: FontWeight.w700,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
-      ),
-      body: content,
-      bottomNavigationBar: MascotNavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: select,
-      ),
+      appBar: compact
+          ? null
+          : AppBar(
+              title: _pageTitle(
+                context,
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
+              backgroundColor: Colors.transparent,
+              toolbarHeight: 74,
+              titleSpacing: 20,
+              centerTitle: false,
+            ),
+      body: SafeArea(top: compact, bottom: false, child: content),
+      bottomNavigationBar: keyboard
+          ? null
+          : MascotNavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: select,
+            ),
     );
   }
 
-  /// 电脑端顶栏：左边是当前页标题，右边还是那颗求赞助
   Widget _desktopHeader(BuildContext context, bool hasImage) {
     final theme = Theme.of(context);
     return Container(
-      height: 72,
+      height: 82,
       color: hasImage
           ? theme.colorScheme.surface.withValues(alpha: 0.88)
           : null,
@@ -312,7 +339,7 @@ class _RootShellState extends State<RootShell> {
           _pageTitle(
             context,
             style: theme.textTheme.titleMedium?.copyWith(
-              fontSize: 28,
+              fontSize: 32,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -350,18 +377,11 @@ class _RootShellState extends State<RootShell> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    if (MediaQuery.disableAnimationsOf(context)) return title;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 150),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: AlignmentDirectional.centerStart,
-        children: [
-          for (final child in previous) ExcludeSemantics(child: child),
-          ?current,
-        ],
-      ),
+    return MotionSwap(
+      distance: .22,
+      scale: .985,
+      duration: AppMotion.quick,
+      alignment: AlignmentDirectional.centerStart,
       child: title,
     );
   }

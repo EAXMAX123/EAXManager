@@ -7,6 +7,16 @@ class ResultFeed<T> {
   int total = 0;
   int _revision = 0;
 
+  void clear() {
+    ++_revision;
+    items = [];
+    initialized = false;
+    loading = false;
+    page = 1;
+    total = 0;
+    error = null;
+  }
+
   int begin({bool reset = false}) {
     loading = true;
     initialized = true;

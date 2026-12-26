@@ -260,7 +260,12 @@ class _PackedPdfsViewState extends State<PackedPdfsView> {
                   child: ListView.builder(
                     key: const PageStorageKey('packed-pdfs'),
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(0, 6, 0, 24),
+                    padding: EdgeInsets.fromLTRB(
+                      0,
+                      6,
+                      0,
+                      24 + MediaQuery.paddingOf(context).bottom,
+                    ),
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
                       final item = filtered[index];

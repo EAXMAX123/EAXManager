@@ -181,7 +181,9 @@ class _ImageSearchPageState extends State<ImageSearchPage>
     super.build(context);
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding: EdgeInsets.only(
+        bottom: 32 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         _pickCard(),
         _settingsTile(),

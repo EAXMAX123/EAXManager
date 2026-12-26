@@ -7,9 +7,17 @@ import 'press_row.dart';
 import 'source_badge.dart';
 
 class AlbumTile extends StatelessWidget {
-  const AlbumTile({super.key, required this.item, required this.onTap});
+  const AlbumTile({
+    super.key,
+    required this.item,
+    required this.onTap,
+    this.heroTag,
+    this.rank,
+  });
 
   final ComicItem item;
+  final Object? heroTag;
+  final int? rank;
   final VoidCallback onTap;
 
   @override
@@ -25,9 +33,30 @@ class AlbumTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Row(
             children: [
-              if (showCover) ...[
+              if (rank != null)
+                SizedBox(
+                  width: 36,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '$rank',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: rank! <= 3
+                              ? theme.colorScheme.tertiary
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (showCover && item.coverUrl.isNotEmpty) ...[
                 AlbumCover(
                   albumId: item.sid.id,
+                  heroTag: heroTag,
                   coverUrl: item.coverUrl,
                   httpHeaders: item.coverHeaders,
                   width: 72,
@@ -40,15 +69,18 @@ class AlbumTile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        SourceBadge(source: item.sid.source),
-                        if (item.mediaKind.isVideo) const _VideoMark(),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
+                    if (rank == null || item.mediaKind.isVideo) ...[
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (rank == null)
+                            SourceBadge(source: item.sid.source),
+                          if (item.mediaKind.isVideo) const _VideoMark(),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Text(
                       item.title,
                       maxLines: 2,

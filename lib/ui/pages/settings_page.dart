@@ -1,7 +1,16 @@
 /// 设置页
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+
+import '../widgets/retained_tabs.dart';
+import '../widgets/surfaces.dart';
+import '../widgets/app_motion.dart';
+import '../widgets/setting_slider_tile.dart';
+import '../widgets/glass_segments.dart';
 
 import '../../app_info.dart';
 import '../../data/settings_store.dart';
@@ -32,19 +41,104 @@ class _SettingsPageState extends State<SettingsPage>
   final TextEditingController _sharePassword = TextEditingController();
 
   int _group = 0;
+  bool _inGroup = false;
   bool _storageGranted = false;
 
-  static const _presetColors = <int>[
-    AppSettings.defaultThemeSeed,
-    0xFFE91E63,
-    0xFF7C4DFF,
-    0xFF2196F3,
-    0xFF009688,
-    0xFF4CAF50,
-    0xFFFF9800,
-    0xFF795548,
-    0xFF607D8B,
-  ];
+  static const _colorNames = <int, String>{
+    AppSettings.defaultThemeSeed: '钴蓝',
+    0xFFE91E63: '玫红',
+    0xFF7C4DFF: '紫色',
+    0xFF2196F3: '天蓝',
+    0xFF009688: '青绿',
+    0xFF4CAF50: '草绿',
+    0xFFFF9800: '橙色',
+    0xFF795548: '棕色',
+    0xFF607D8B: '蓝灰',
+  };
+
+  Future<void> _chooseColor(AppSettings settings) async {
+    final value = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 480),
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * .72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 10, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '主题色',
+                        style: Theme.of(ctx).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭',
+                      icon: const Icon(CupertinoIcons.xmark, size: 18),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+                  children: [
+                    for (final e in _colorNames.entries)
+                      ListTile(
+                        minTileHeight: 52,
+                        leading: Container(
+                          width: 23,
+                          height: 23,
+                          decoration: BoxDecoration(
+                            color: Color(e.key),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        title: Text(e.value),
+                        selected: settings.themeSeed == e.key,
+                        trailing: settings.themeSeed == e.key
+                            ? const Icon(CupertinoIcons.checkmark, size: 19)
+                            : null,
+                        onTap: () => Navigator.pop(ctx, e.key),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && value != null) {
+      await _update(AppServices.I.settings.value.copyWith(themeSeed: value));
+    }
+  }
+
+  Future<void> _chooseBackground(AppSettings settings) async {
+    final picked = await FileBrowserSheet.show(
+      context,
+      title: '选择背景图',
+      startPath: settings.backgroundColor.isEmpty
+          ? null
+          : settings.backgroundColor,
+      extensions: const ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'],
+    );
+    if (mounted && picked != null) {
+      await _update(
+        AppServices.I.settings.value.copyWith(backgroundColor: picked),
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -61,6 +155,7 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<void> _refreshStorageState() async {
+    if (!Platform.isAndroid) return;
     final granted = await PlatformService.hasAllFilesAccess();
     if (!mounted || granted == _storageGranted) return;
     setState(() => _storageGranted = granted);
@@ -201,7 +296,7 @@ class _SettingsPageState extends State<SettingsPage>
               },
             ),
             // 相册是手机上的概念，电脑上的「文件管理器」直接看文件夹，不用这套
-            if (!PlatformService.isDesktop) ...[
+            if (Platform.isAndroid) ...[
               SwitchListTile(
                 secondary: const Icon(Icons.hide_image_outlined),
                 title: const Text('下载目录不出现在相册'),
@@ -230,56 +325,58 @@ class _SettingsPageState extends State<SettingsPage>
                 },
               ),
             ],
-            _sliderTile(
+            SettingSliderTile(
               icon: Icons.downloading,
               title: '同时下载章节数',
-              value: s.maxConcurrentChapters.toDouble(),
+              value: s.maxConcurrentChapters,
               min: 1,
               max: 6,
               divisions: 5,
-              label: '${s.maxConcurrentChapters}',
-              onChanged: (v) =>
-                  _update(s.copyWith(maxConcurrentChapters: v.round())),
+              onCommit: (v) => _update(
+                AppServices.I.settings.value.copyWith(maxConcurrentChapters: v),
+              ),
             ),
-            _sliderTile(
+            SettingSliderTile(
               icon: Icons.photo_library_outlined,
               title: '每章同时下载图片数',
-              value: s.maxConcurrentImages.toDouble(),
+              value: s.maxConcurrentImages,
               min: 1,
               max: 12,
               divisions: 11,
-              label: '${s.maxConcurrentImages}',
-              onChanged: (v) =>
-                  _update(s.copyWith(maxConcurrentImages: v.round())),
+              onCommit: (v) => _update(
+                AppServices.I.settings.value.copyWith(maxConcurrentImages: v),
+              ),
             ),
-            _sliderTile(
+            SettingSliderTile(
               icon: Icons.high_quality_outlined,
               title: '图片质量',
-              value: s.jpegQuality.toDouble(),
+              value: s.jpegQuality,
               min: 70,
               max: 100,
               divisions: 6,
-              label: '${s.jpegQuality}',
-              onChanged: (v) => _update(s.copyWith(jpegQuality: v.round())),
-            ),
-            ListTile(
-              leading: const Icon(Icons.storage_outlined),
-              title: const Text('存储权限'),
-              subtitle: Text(
-                _storageGranted
-                    ? '已获得「所有文件访问」，可存到手机公共目录'
-                    : '未获得，下载会存到应用私有目录（文件管理器不易查看）',
+              onCommit: (v) => _update(
+                AppServices.I.settings.value.copyWith(jpegQuality: v),
               ),
-              onTap: () async {
-                if (!_storageGranted) {
-                  await PlatformService.requestAllFilesAccess();
-                }
-                await Future<void>.delayed(const Duration(milliseconds: 400));
-                _storageGranted = await PlatformService.hasAllFilesAccess();
-                await AppServices.I.refreshRoot();
-                if (mounted) setState(() {});
-              },
             ),
+            if (Platform.isAndroid)
+              ListTile(
+                leading: const Icon(Icons.storage_outlined),
+                title: const Text('存储权限'),
+                subtitle: Text(
+                  _storageGranted
+                      ? '已获得「所有文件访问」，可存到手机公共目录'
+                      : '未获得，下载会存到应用私有目录（文件管理器不易查看）',
+                ),
+                onTap: () async {
+                  if (!_storageGranted) {
+                    await PlatformService.requestAllFilesAccess();
+                  }
+                  await Future<void>.delayed(const Duration(milliseconds: 400));
+                  _storageGranted = await PlatformService.hasAllFilesAccess();
+                  await AppServices.I.refreshRoot();
+                  if (mounted) setState(() {});
+                },
+              ),
           ],
           <Widget>[
             _tile(
@@ -509,7 +606,7 @@ class _SettingsPageState extends State<SettingsPage>
           ],
           <Widget>[
             // 电脑上没有音量键，翻页用方向键 / 空格（见阅读器里的说明）
-            if (!PlatformService.isDesktop)
+            if (Platform.isAndroid)
               SwitchListTile(
                 secondary: const Icon(Icons.volume_up_outlined),
                 title: const Text('音量键翻页'),
@@ -571,7 +668,7 @@ class _SettingsPageState extends State<SettingsPage>
             ListTile(
               leading: const Icon(Icons.notifications_outlined),
               title: const Text('通知权限'),
-              subtitle: const Text('用于显示下载进度与完成提醒'),
+              subtitle: Text('用于显示下载进度与完成提醒'),
               onTap: () async {
                 final ok = await NotificationService.instance
                     .requestPermission();
@@ -583,23 +680,28 @@ class _SettingsPageState extends State<SettingsPage>
             ),
             SwitchListTile(
               secondary: const Icon(Icons.notifications_active_outlined),
-              title: const Text('后台检查更新'),
+              title: Text('后台检查更新'),
               subtitle: const Text('定时检查追更的本子有没有新章节'),
               value: s.autoCheckUpdate,
               onChanged: (v) => _update(s.copyWith(autoCheckUpdate: v)),
             ),
-            _sliderTile(
+            SettingSliderTile(
               icon: Icons.schedule_outlined,
               title: '检查间隔',
-              value: s.subscribeCheckInterval.toDouble(),
+              value: s.subscribeCheckInterval,
               min: 1800,
               max: 43200,
               divisions: 23,
-              label: s.subscribeCheckInterval < 3600
-                  ? '${(s.subscribeCheckInterval / 60).round()} 分钟'
-                  : '${(s.subscribeCheckInterval / 3600).round()} 小时',
-              onChanged: (v) =>
-                  _update(s.copyWith(subscribeCheckInterval: v.round())),
+              format: (seconds) => seconds < 3600
+                  ? '${seconds ~/ 60} 分钟'
+                  : seconds % 3600 == 0
+                  ? '${seconds ~/ 3600} 小时'
+                  : '${seconds / 3600} 小时',
+              onCommit: (v) => _update(
+                AppServices.I.settings.value.copyWith(
+                  subscribeCheckInterval: v,
+                ),
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.sync),
@@ -625,105 +727,70 @@ class _SettingsPageState extends State<SettingsPage>
             ),
           ],
           <Widget>[
-            _tile(
-              icon: Icons.brightness_6_outlined,
-              title: '主题模式',
-              subtitle: switch (s.themeMode) {
-                'light' => '浅色',
-                'dark' => '深色',
-                _ => '跟随系统',
-              },
-              trailing: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'system', label: Text('系统')),
-                  ButtonSegment(value: 'light', label: Text('浅')),
-                  ButtonSegment(value: 'dark', label: Text('深')),
-                ],
-                selected: {s.themeMode},
-                onSelectionChanged: (v) =>
-                    _update(s.copyWith(themeMode: v.first)),
-                showSelectedIcon: false,
-              ),
-            ),
-            const ListTile(
-              leading: Icon(Icons.palette_outlined),
-              title: Text('主题色'),
-            ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Wrap(
-                children: [
-                  for (final c in _presetColors)
-                    Semantics(
-                      selected: s.themeSeed == c,
-                      child: IconButton(
-                        constraints: const BoxConstraints.tightFor(
-                          width: 48,
-                          height: 48,
-                        ),
-                        tooltip: const [
-                          '钴蓝',
-                          '玫红',
-                          '紫色',
-                          '天蓝',
-                          '青绿',
-                          '草绿',
-                          '橙色',
-                          '棕色',
-                          '蓝灰',
-                        ][_presetColors.indexOf(c)],
-                        onPressed: () => _update(s.copyWith(themeSeed: c)),
-                        icon: Icon(
-                          s.themeSeed == c ? Icons.check_circle : Icons.circle,
-                          color: Color(c),
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                ],
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+              child: GlassSegments(
+                labels: const ['跟随系统', '浅色', '深色'],
+                index: switch (s.themeMode) {
+                  'light' => 1,
+                  'dark' => 2,
+                  _ => 0,
+                },
+                onChanged: (i) => _update(
+                  s.copyWith(themeMode: const ['system', 'light', 'dark'][i]),
+                ),
               ),
             ),
-            _tile(
-              icon: Icons.wallpaper_outlined,
-              title: '背景图',
-              subtitle: s.backgroundColor.isEmpty
-                  ? '未设置（纯色背景）'
-                  : s.backgroundColor,
+            ListTile(
+              leading: const Icon(CupertinoIcons.circle_lefthalf_fill),
+              title: const Text('主题色'),
+              subtitle: Text(_colorNames[s.themeSeed] ?? '自定义'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.image_search_outlined),
-                    tooltip: '选择图片',
-                    onPressed: () async {
-                      final picked = await FileBrowserSheet.show(
-                        context,
-                        title: '选择背景图',
-                        startPath: s.backgroundColor.isEmpty
-                            ? null
-                            : s.backgroundColor,
-                        extensions: const [
-                          '.jpg',
-                          '.jpeg',
-                          '.png',
-                          '.webp',
-                          '.gif',
-                          '.bmp',
-                        ],
-                      );
-                      if (picked != null) {
-                        await _update(s.copyWith(backgroundColor: picked));
-                      }
-                    },
+                  Container(
+                    width: 19,
+                    height: 19,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Theme.of(context).colorScheme.tertiary,
+                    ),
                   ),
-                  if (s.backgroundColor.isNotEmpty)
-                    IconButton(
-                      icon: const Icon(Icons.close),
+                  const SizedBox(width: 12),
+                  const Icon(CupertinoIcons.chevron_forward, size: 17),
+                ],
+              ),
+              onTap: () => _chooseColor(s),
+            ),
+            ListTile(
+              leading: const Icon(CupertinoIcons.photo),
+              title: const Text('背景图'),
+              subtitle: Text(
+                s.backgroundColor.isEmpty
+                    ? '未设置'
+                    : s.backgroundColor.split(RegExp(r'[/\\]')).last,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => _chooseBackground(s),
+              trailing: s.backgroundColor.isEmpty
+                  ? const Icon(CupertinoIcons.chevron_forward, size: 17)
+                  : IconButton(
+                      icon: const Icon(CupertinoIcons.clear_circled, size: 21),
                       tooltip: '清除背景图',
                       onPressed: () => _update(s.copyWith(backgroundColor: '')),
                     ),
-                ],
+            ),
+            SwitchListTile.adaptive(
+              secondary: const Icon(CupertinoIcons.speedometer),
+              title: const Text('减少动态效果'),
+              subtitle: Text(
+                !s.reduceMotion && MediaQuery.disableAnimationsOf(context)
+                    ? '系统已开启'
+                    : '简化切页、按压和进度动画',
               ),
+              value: s.reduceMotion,
+              onChanged: (v) => _update(s.copyWith(reduceMotion: v)),
             ),
           ],
           <Widget>[
@@ -810,106 +877,215 @@ class _SettingsPageState extends State<SettingsPage>
             ),
           ],
           <Widget>[
-            SwitchListTile(
-              secondary: const Icon(Icons.system_update_alt),
-              title: const Text('启动时检查新版本'),
-              subtitle: const Text('联网时自动看一眼有没有新的安装包'),
-              value: s.autoCheckAppUpdate,
-              onChanged: (v) => _update(s.copyWith(autoCheckAppUpdate: v)),
-            ),
-            _tile(
-              icon: Icons.link_outlined,
-              title: '更新检查地址',
-              subtitle: s.updateCheckUrl.trim().isEmpty
-                  ? '默认用 EAXMAX123/eam-update（GitHub），点右边可以换成自己的'
-                  : s.updateCheckUrl,
-              trailing: IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => _editText(
-                  title: '更新检查地址',
-                  controller: _updateUrl,
-                  hint: AppInfo.defaultUpdateCheckUrl,
-                  maxLines: 3,
-                  onSave: (v) => _update(s.copyWith(updateCheckUrl: v.trim())),
+            ...[
+              SwitchListTile(
+                secondary: const Icon(Icons.system_update_alt),
+                title: const Text('启动时检查新版本'),
+                subtitle: const Text('联网时自动看一眼有没有新的安装包'),
+                value: s.autoCheckAppUpdate,
+                onChanged: (v) => _update(s.copyWith(autoCheckAppUpdate: v)),
+              ),
+              _tile(
+                icon: Icons.link_outlined,
+                title: '更新检查地址',
+                subtitle: s.updateCheckUrl.trim().isEmpty
+                    ? '默认用 EAXMAX123/eam-update（GitHub），点右边可以换成自己的'
+                    : s.updateCheckUrl,
+                trailing: IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _editText(
+                    title: '更新检查地址',
+                    controller: _updateUrl,
+                    hint: AppInfo.defaultUpdateCheckUrl,
+                    maxLines: 3,
+                    onSave: (v) =>
+                        _update(s.copyWith(updateCheckUrl: v.trim())),
+                  ),
                 ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.refresh),
-              title: const Text('立即检查更新'),
-              subtitle: Text('当前 ${AppInfo.fullVersionText}'),
-              onTap: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                messenger.showSnackBar(const SnackBar(content: Text('正在检查…')));
-                final result = await AppServices.I.checkAppUpdate(manual: true);
-                messenger.showSnackBar(SnackBar(content: Text(result)));
-              },
-            ),
+              ListTile(
+                leading: const Icon(Icons.refresh),
+                title: const Text('立即检查更新'),
+                subtitle: Text('当前 ${AppInfo.fullVersionText}'),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('正在检查…')),
+                  );
+                  final result = await AppServices.I.checkAppUpdate(
+                    manual: true,
+                  );
+                  messenger.showSnackBar(SnackBar(content: Text(result)));
+                },
+              ),
+            ],
           ],
         ];
-        final panel = ListView(
-          key: PageStorageKey('settings-$_group'),
-          padding: const EdgeInsets.only(bottom: 32, top: 8),
-          children: sections[_group],
-        );
+
+        const symbols = [
+          CupertinoIcons.arrow_down_circle,
+          CupertinoIcons.globe,
+          CupertinoIcons.book,
+          CupertinoIcons.bell,
+          CupertinoIcons.paintbrush,
+          CupertinoIcons.person_crop_circle,
+          CupertinoIcons.arrow_clockwise_circle,
+        ];
+        final t = Theme.of(context);
+        final c = t.colorScheme;
+        final bottom = MediaQuery.paddingOf(context).bottom;
+        final active = PageActivity.of(context);
         void select(int i) {
           FocusScope.of(context).unfocus();
-          setState(() => _group = i);
+          setState(() {
+            _group = i;
+            _inGroup = true;
+          });
+        }
+
+        void back() {
+          FocusScope.of(context).unfocus();
+          setState(() => _inGroup = false);
         }
 
         return LayoutBuilder(
           builder: (context, box) {
-            if (box.maxWidth >= 760) {
+            final wide = box.maxWidth >= 760;
+            Widget option(int index) {
+              final chosen = wide && _group == index;
+              final hint = switch (index) {
+                4 => switch (s.themeMode) {
+                  'dark' => '深色',
+                  'light' => '浅色',
+                  _ => '跟随系统',
+                },
+                6 => AppInfo.versionText,
+                _ => '',
+              };
+              return MotionPress(
+                scale: wide ? .97 : .982,
+                child: ListTile(
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: wide ? 12 : 16,
+                    vertical: 4,
+                  ),
+                  selected: chosen,
+                  minTileHeight: 56,
+                  minLeadingWidth: 26,
+                  horizontalTitleGap: 12,
+                  leading: Icon(
+                    symbols[index],
+                    size: 23,
+                    color: chosen || !wide ? c.tertiary : c.onSurfaceVariant,
+                  ),
+                  selectedTileColor: c.tertiary.withValues(alpha: .105),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(wide ? 13 : 0),
+                  ),
+                  title: Text(
+                    titles[index],
+                    style: t.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: chosen ? c.tertiary : c.onSurface,
+                    ),
+                  ),
+                  trailing: wide
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (hint.isNotEmpty &&
+                                box.maxWidth >= 350 &&
+                                MediaQuery.textScalerOf(context).scale(12) < 16)
+                              Text(hint, style: t.textTheme.bodySmall),
+                            const SizedBox(width: 7),
+                            Icon(
+                              CupertinoIcons.chevron_forward,
+                              size: 15,
+                              color: c.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                  onTap: () => select(index),
+                ),
+              );
+            }
+
+            final indexList = ListView(
+              key: const PageStorageKey('settings-directory'),
+              padding: EdgeInsets.fromLTRB(20, 8, wide ? 0 : 20, 24 + bottom),
+              children: [
+                if (wide)
+                  Material(
+                    color: Colors.transparent,
+                    child: Column(
+                      children: [
+                        for (final i in [4, 2, 0, 3, 1, 5, 6]) option(i),
+                      ],
+                    ),
+                  )
+                else ...[
+                  ContentGroup(children: [option(4), option(2)]),
+                  const SizedBox(height: 20),
+                  ContentGroup(children: [option(0), option(3), option(1)]),
+                  const SizedBox(height: 20),
+                  ContentGroup(children: [option(5), option(6)]),
+                ],
+              ],
+            );
+            final panel = ListView(
+              key: PageStorageKey('settings-$_group'),
+              padding: EdgeInsets.fromLTRB(20, wide ? 8 : 0, 20, 32 + bottom),
+              children: [
+                if (wide)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Text(titles[_group], style: t.textTheme.titleLarge),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: back,
+                        icon: const Icon(CupertinoIcons.chevron_back, size: 18),
+                        label: Text(
+                          titles[_group],
+                          style: t.textTheme.titleMedium,
+                        ),
+                      ),
+                    ),
+                  ),
+                ContentGroup(children: sections[_group]),
+              ],
+            );
+            if (wide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 192,
-                    child: ListView(
-                      padding: const EdgeInsets.all(12),
-                      children: [
-                        for (int i = 0; i < titles.length; i++)
-                          ListTile(
-                            selected: i == _group,
-                            selectedTileColor: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerLow,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            title: Text(titles[i]),
-                            onTap: () => select(i),
-                          ),
-                      ],
+                  SizedBox(width: 198, child: indexList),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: MotionArrival(
+                      trigger: _group,
+                      initial: false,
+                      offset: const Offset(0, 14),
+                      child: panel,
                     ),
                   ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: panel),
                 ],
               );
             }
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                      isExpanded: true,
-                      value: _group,
-                      icon: const Icon(Icons.expand_more),
-                      style: Theme.of(context).textTheme.titleMedium,
-                      items: [
-                        for (int i = 0; i < titles.length; i++)
-                          DropdownMenuItem(value: i, child: Text(titles[i])),
-                      ],
-                      onChanged: (i) {
-                        if (i != null) select(i);
-                      },
-                    ),
-                  ),
-                ),
-                Expanded(child: panel),
-              ],
+            return PopScope(
+              canPop: !active || !_inGroup,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop && active && _inGroup) back();
+              },
+              child: MotionPanel(
+                showDetail: _inGroup,
+                child: _inGroup ? panel : indexList,
+              ),
             );
           },
         );
@@ -1137,34 +1313,6 @@ class _SettingsPageState extends State<SettingsPage>
           onPressed: () => _update(apply('')),
         ),
       ],
-    ),
-  );
-
-  Widget _sliderTile({
-    required IconData icon,
-    required String title,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String label,
-    required ValueChanged<double> onChanged,
-  }) => ListTile(
-    leading: Icon(icon),
-    title: Row(
-      children: [
-        Expanded(child: Text(title)),
-        const SizedBox(width: 8),
-        Text(label, style: Theme.of(context).textTheme.titleMedium),
-      ],
-    ),
-    subtitle: Slider(
-      value: value.clamp(min, max),
-      min: min,
-      max: max,
-      divisions: divisions,
-      label: label,
-      onChanged: onChanged,
     ),
   );
 
