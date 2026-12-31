@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../source/comic_source.dart';
+
 const Map<String, String> sourceNames = {
   'jm': 'JM',
   'pica': '哔咔',
@@ -12,6 +14,7 @@ const Map<String, String> sourceNames = {
   'sankaku': 'SankakuBlack',
   'hitomi': 'Hitomi',
   'wnacg': '绅士漫画',
+  ...mangaSourceNames,
 };
 
 String sourceName(String key) => sourceNames[key] ?? key;

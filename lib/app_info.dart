@@ -23,11 +23,11 @@ class AppInfo {
   /// --dart-define=EAX_APP_VERSION=... 传自己的版本号，互不影响。
   static const String version = String.fromEnvironment(
     'EAX_APP_VERSION',
-    defaultValue: '2.0.0',
+    defaultValue: '2.1.0',
   );
   static const int buildNumber = int.fromEnvironment(
     'EAX_BUILD_NUMBER',
-    defaultValue: 54,
+    defaultValue: 60,
   );
 
   /// 更新信息地址：放「最新版本号是多少」的那个小文件

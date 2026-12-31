@@ -6,12 +6,23 @@ library;
 
 import 'package:dio/dio.dart';
 
+/// 同一份标识用于搜索分组、书架目录和下载校验。
+const mangaSourceNames = <String, String>{
+  'kuaikan': '快看漫画',
+  'dongman': '咚漫漫画',
+  'guazi': '瓜子漫画',
+  'zaimanhua': '再漫画',
+  'mkzhan': '漫客栈',
+  'mangadex': 'MangaDex 中文',
+};
+
 /// 源标识：`source` 是源 key（jm / pica / eh），`id` 是源内本子 ID
 class SourceId {
   const SourceId(this.source, this.id);
 
   final String source;
   final String id;
+  bool get isManga => mangaSourceNames.containsKey(source);
 
   /// 形如 `jm:1474516`，用于数据库与页面跳转
   String get key => '$source:$id';
@@ -94,6 +105,9 @@ class ComicChapter {
     required this.title,
     required this.index,
     this.order = 0,
+    this.expectedPages,
+    this.locked = false,
+    this.webUrl = '',
   });
 
   final String id;
@@ -104,6 +118,13 @@ class ComicChapter {
 
   /// 源内排序号（哔咔的 order）
   final int order;
+
+  /// Optional page count from the catalogue for validating image lists.
+  final int? expectedPages;
+
+  /// 保留完整章号。非公开话只显示原站入口。
+  final bool locked;
+  final String webUrl;
 }
 
 /// 本子详情
@@ -121,6 +142,7 @@ class ComicDetail {
     this.isFavorite,
     this.mediaKind = ComicMediaKind.image,
     this.webUrl = '',
+    this.webOnly = false,
   });
 
   final SourceId sid;
@@ -142,7 +164,15 @@ class ComicDetail {
   /// 原站观看地址，视频不能内置播放时给用户跳转用
   final String webUrl;
 
-  int get chapterCount => chapters.isEmpty ? 1 : chapters.length;
+  /// 仅支持原站阅读的目录不应生成可下载的虚拟章节。
+  final bool webOnly;
+  int get chapterCount => webOnly
+      ? 0
+      : chapters.isEmpty
+      ? 1
+      : chapters.length;
+  Iterable<ComicChapter> get readable => chapters.where((c) => !c.locked);
+  bool get canReadOnline => sid.isManga && !webOnly && readable.isNotEmpty;
 
   String get authorText => author.trim().isEmpty ? '未知作者' : author;
 }
@@ -152,6 +182,7 @@ class ChapterImage {
   const ChapterImage({
     required this.url,
     required this.fileName,
+    this.aspectRatio,
     this.headers = const {},
   });
 
@@ -159,6 +190,7 @@ class ChapterImage {
 
   /// 源侧文件名（JM 乱序还原要用，含后缀）
   final String fileName;
+  final double? aspectRatio;
   final Map<String, String> headers;
 }
 
@@ -202,6 +234,7 @@ class ComicSearchPage {
     this.total = 0,
     this.page = 1,
     this.error,
+    this.more,
   });
 
   final List<ComicItem> items;
@@ -211,7 +244,8 @@ class ComicSearchPage {
   /// 多源并发搜索时，某个源失败不影响其它源，错误挂在这里
   final String? error;
 
-  bool get hasMore => total > 0 && page * items.length < total;
+  final bool? more;
+  bool get hasMore => more ?? (total > 0 && page * items.length < total);
 }
 
 /// 排行榜里的一个档位（时间档 / 分类档通用）

@@ -130,7 +130,7 @@ class ChapterDownloader {
           index > 0 &&
           index <= total &&
           await file.length() > 0 &&
-          (sid.source != 'wnacg' ||
+          ((sid.source != 'wnacg' && !sid.isManga) ||
               _isCompleteImage(
                 await file.readAsBytes(),
                 p.extension(file.path).toLowerCase(),
@@ -292,6 +292,18 @@ class ChapterDownloader {
         }
 
         final raw = Uint8List.fromList(bytes);
+        // Some CDNs negotiate WebP on a .jpg URL. Keep the encoded bytes
+        // and validate the actual format before choosing the final filename.
+        var outputPath = target.path;
+        if (sid.isManga && !_isCompleteImage(raw, suffix)) {
+          final actual = const ['.webp', '.jpg', '.png', '.gif']
+              .where((ext) => ext != suffix && _isCompleteImage(raw, ext))
+              .firstOrNull;
+          if (actual == null) {
+            throw const FormatException('漫画图片不完整或格式不正确');
+          }
+          outputPath = p.setExtension(target.path, actual);
+        }
         if (sid.source == 'wnacg' && !_isCompleteImage(raw, suffix)) {
           throw const FormatException('绅士漫画返回的内容不是预期格式的图片');
         }
@@ -305,7 +317,7 @@ class ChapterDownloader {
         cancelToken?.throwIfCancelled();
         await part.writeAsBytes(payload, flush: true);
         cancelToken?.throwIfCancelled();
-        await part.rename(target.path);
+        await part.rename(outputPath);
         return;
       } on DownloadCancelledException {
         rethrow;

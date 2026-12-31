@@ -111,9 +111,14 @@ class DownloadManager extends ChangeNotifier {
       throw const SourceException('视频内容暂不支持下载，请在详情页打开原站观看');
     }
 
+    if (detail.webOnly) throw const SourceException('该作品请在原站阅读');
     final list = chapters ?? detail.chapters;
+    if (chapters != null && chapters.isEmpty && detail.sid.isManga) return 0;
     var added = 0;
 
+    // A web title never has a synthetic single chapter. Reuse the verified
+    // catalog for the whole batch, including when the publisher adds episodes.
+    if (detail.sid.isManga && detail.chapters.isEmpty) return 0;
     if (list.isEmpty) {
       // 单章本：本子 ID 即章节 ID
       added += await _enqueue(
@@ -127,10 +132,16 @@ class DownloadManager extends ChangeNotifier {
       );
     } else {
       for (final chapter in list) {
-        added += await _enqueue(detail: detail, chapter: chapter);
+        if (chapter.locked) continue;
+        added += await _enqueue(
+          detail: detail,
+          chapter: chapter,
+          updateShelf: !detail.sid.isManga || added == 0,
+        );
       }
     }
 
+    if (added > 0 && detail.sid.isManga) _details[detail.sid.key] = detail;
     await reload();
     _pump();
     return added;
@@ -145,13 +156,18 @@ class DownloadManager extends ChangeNotifier {
       throw const SourceException('视频内容暂不支持下载，请在详情页打开原站观看');
     }
 
+    if (detail.webOnly || chapter.locked) {
+      throw const SourceException('该章节请在原站阅读');
+    }
     final added = await _enqueue(detail: detail, chapter: chapter);
+    if (added > 0 && detail.sid.isManga) _details[detail.sid.key] = detail;
     await reload();
     _pump();
     return added;
   }
 
   Future<int> _enqueue({
+    bool updateShelf = true,
     required ComicDetail detail,
     required ComicChapter chapter,
   }) async {
@@ -197,6 +213,7 @@ class DownloadManager extends ChangeNotifier {
       ),
     );
 
+    if (!updateShelf) return 1;
     // 建立书架条目，让下载中的本子立刻出现在书架里
     await dao.upsertBookshelf(
       sid: detail.sid,
@@ -283,6 +300,13 @@ class DownloadManager extends ChangeNotifier {
             order: task.chapterIndex,
           );
 
+      if (detail.webOnly ||
+          chapter.locked ||
+          (detail.sid.isManga &&
+              (chapter.id != task.chapterId ||
+                  chapter.index != task.chapterIndex))) {
+        throw const SourceException('章节已变更或未公开，请刷新目录');
+      }
       final plan = await source.chapterPlan(detail, chapter);
       if (plan.mediaKind.isVideo) {
         throw const SourceException('视频内容暂不支持下载，请在详情页打开原站观看');

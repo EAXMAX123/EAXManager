@@ -120,7 +120,14 @@ class SectionTabs extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final need =
-                  labels.map((l) => l.length).reduce(math.max) *
+                  labels
+                          .map(
+                            (l) => l.runes.fold<double>(
+                              0,
+                              (sum, rune) => sum + (rune < 128 ? 0.65 : 1.0),
+                            ),
+                          )
+                          .reduce(math.max) *
                       scale.scale(14) +
                   12;
               final scroll = box.maxWidth < need * labels.length;

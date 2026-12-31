@@ -36,6 +36,15 @@ class DiscoveryLanding extends StatelessWidget {
     '3d': CupertinoIcons.cube,
     'cosplay': CupertinoIcons.camera,
     'another': CupertinoIcons.ellipsis_circle,
+    'new': Icons.fiber_new_outlined,
+    'rising': Icons.trending_up_rounded,
+    'japan': Icons.auto_stories_outlined,
+    'korea': Icons.view_day_outlined,
+    'romance': Icons.favorite_border_rounded,
+    'drama': Icons.theater_comedy_outlined,
+    'complete': Icons.task_alt_rounded,
+    'male': Icons.menu_book_rounded,
+    'female': Icons.menu_book_rounded,
   };
 
   @override
@@ -271,7 +280,12 @@ class DiscoveryLanding extends StatelessWidget {
             ValueListenableBuilder<List<BookshelfItem>>(
               valueListenable: AppServices.I.library,
               builder: (context, items, _) {
-                final latest = ShelfFilter.latestRead(items);
+                final latest = ShelfFilter.latestRead(
+                  items.where(
+                    (item) => AppServices.I.settings.value.enabledSources
+                        .contains(item.source),
+                  ),
+                );
                 if (latest == null) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 20),

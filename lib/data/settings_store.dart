@@ -16,6 +16,12 @@ class AppSettings {
     this.sankakuDir = '',
     this.hitomiDir = '',
     this.wnacgDir = '',
+    this.kuaikanDir = '',
+    this.dongmanDir = '',
+    this.guaziDir = '',
+    this.zaimanhuaDir = '',
+    this.mkzhanDir = '',
+    this.mangadexDir = '',
     this.rule34ApiKey = '',
     this.pixivApiBase = '',
     this.pixivImageProxy = '',
@@ -80,6 +86,12 @@ class AppSettings {
   final String sankakuDir;
   final String hitomiDir;
   final String wnacgDir;
+  final String kuaikanDir;
+  final String dongmanDir;
+  final String guaziDir;
+  final String zaimanhuaDir;
+  final String mkzhanDir;
+  final String mangadexDir;
 
   /// Rule34 官方 DAPI 的 Key；留空时走免登录网页版
   final String rule34ApiKey;
@@ -201,6 +213,12 @@ class AppSettings {
     String? sankakuDir,
     String? hitomiDir,
     String? wnacgDir,
+    String? kuaikanDir,
+    String? dongmanDir,
+    String? guaziDir,
+    String? zaimanhuaDir,
+    String? mkzhanDir,
+    String? mangadexDir,
     String? rule34ApiKey,
     String? pixivApiBase,
     String? pixivImageProxy,
@@ -242,6 +260,12 @@ class AppSettings {
     sankakuDir: sankakuDir ?? this.sankakuDir,
     hitomiDir: hitomiDir ?? this.hitomiDir,
     wnacgDir: wnacgDir ?? this.wnacgDir,
+    kuaikanDir: kuaikanDir ?? this.kuaikanDir,
+    dongmanDir: dongmanDir ?? this.dongmanDir,
+    guaziDir: guaziDir ?? this.guaziDir,
+    zaimanhuaDir: zaimanhuaDir ?? this.zaimanhuaDir,
+    mkzhanDir: mkzhanDir ?? this.mkzhanDir,
+    mangadexDir: mangadexDir ?? this.mangadexDir,
     rule34ApiKey: rule34ApiKey ?? this.rule34ApiKey,
     pixivApiBase: pixivApiBase ?? this.pixivApiBase,
     pixivImageProxy: pixivImageProxy ?? this.pixivImageProxy,
@@ -286,6 +310,12 @@ class AppSettings {
     'sankakuDir': sankakuDir,
     'hitomiDir': hitomiDir,
     'wnacgDir': wnacgDir,
+    'kuaikanDir': kuaikanDir,
+    'dongmanDir': dongmanDir,
+    'guaziDir': guaziDir,
+    'zaimanhuaDir': zaimanhuaDir,
+    'mkzhanDir': mkzhanDir,
+    'mangadexDir': mangadexDir,
     'rule34ApiKey': rule34ApiKey,
     'pixivApiBase': pixivApiBase,
     'pixivImageProxy': pixivImageProxy,
@@ -320,6 +350,13 @@ class AppSettings {
     'imageSearchUseIqdb': imageSearchUseIqdb,
   };
 
+  // Beta 2 allowed selecting a web-only source by itself. Keep that
+  // selection in the manga group instead of falling back to all sources.
+  static List<String>? _savedSources(List? keys) => keys
+      ?.map((key) => key == 'copymanga' ? 'guazi' : key.toString())
+      .toSet()
+      .toList();
+
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     downloadDir: json['downloadDir'] as String? ?? '',
     picaDir: json['picaDir'] as String? ?? '',
@@ -329,6 +366,12 @@ class AppSettings {
     sankakuDir: json['sankakuDir'] as String? ?? '',
     hitomiDir: json['hitomiDir'] as String? ?? '',
     wnacgDir: json['wnacgDir'] as String? ?? '',
+    kuaikanDir: json['kuaikanDir'] as String? ?? '',
+    dongmanDir: json['dongmanDir'] as String? ?? '',
+    guaziDir: json['guaziDir'] as String? ?? '',
+    zaimanhuaDir: json['zaimanhuaDir'] as String? ?? '',
+    mkzhanDir: json['mkzhanDir'] as String? ?? '',
+    mangadexDir: json['mangadexDir'] as String? ?? '',
     rule34ApiKey: json['rule34ApiKey'] as String? ?? '',
     pixivApiBase: json['pixivApiBase'] as String? ?? '',
     pixivImageProxy: json['pixivImageProxy'] as String? ?? '',
@@ -351,7 +394,7 @@ class AppSettings {
     subscribeCheckInterval: json['subscribeCheckInterval'] as int? ?? 3600,
     autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
     enabledSources:
-        (json['enabledSources'] as List?)?.map((e) => e.toString()).toList() ??
+        _savedSources(json['enabledSources'] as List?) ??
         const [
           'jm',
           'pica',

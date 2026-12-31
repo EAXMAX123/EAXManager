@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../source/comic_source.dart' show mangaSourceNames;
+
 class JmStorage {
   JmStorage._();
 
@@ -25,6 +27,7 @@ class JmStorage {
     'sankaku': 'SankakuBlack',
     'hitomi': 'Hitomi',
     'wnacg': '绅士漫画',
+    ...mangaSourceNames,
   };
 
   /// 某个源的下载根目录

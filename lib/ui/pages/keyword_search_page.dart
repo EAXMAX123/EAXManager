@@ -11,6 +11,7 @@ import '../widgets/source_filter.dart';
 import '../../jm/jm_exception.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
+import '../../state/search_batch.dart';
 import '../widgets/album_tile.dart';
 import '../widgets/responsive_album_list.dart';
 import 'detail_page.dart';
@@ -37,6 +38,10 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
   );
 
   bool _loading = false;
+  int _requestId = 0;
+  final _finished = <String>{};
+  bool _hasMore = true;
+  bool _newSelection = false;
   String? _error;
   List<ComicItem> _items = const [];
   int _page = 1;
@@ -63,16 +68,20 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
   }
 
   Future<void> _run({int page = 1}) async {
-    final query = _controller.text.trim();
+    final query = page == 1 ? _controller.text.trim() : _lastQuery;
     if (query.isEmpty) {
       setState(() => _error = '请输入关键词');
       return;
     }
+    final request = ++_requestId;
     _lastQuery = query;
+    _newSelection = false;
 
-    final picked = AppServices.I.sources.ofKeys(
-      AppServices.I.settings.value.enabledSources,
-    );
+    if (page == 1) _finished.clear();
+    final picked = AppServices.I.sources
+        .ofKeys(AppServices.I.settings.value.enabledSources)
+        .where((source) => !_finished.contains(source.key))
+        .toList();
     if (picked.isEmpty) {
       setState(() => _error = '请至少选择一个搜索源');
       return;
@@ -80,36 +89,53 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
 
     setState(() {
       _loading = true;
+      if (page == 1) _items = const [];
       _error = null;
     });
 
     // 没登录的源直接跳过，不然每次搜索都要弹一次「哔咔需要登录」
     final usable = <ComicSource>[];
     final skipped = <String>[];
+    final failed = <String>[];
     for (final source in picked) {
-      if (await source.ready()) {
-        usable.add(source);
-      } else {
-        skipped.add(source.name);
+      try {
+        if (await source.ready()) {
+          usable.add(source);
+        } else {
+          skipped.add(source.name);
+        }
+      } on Exception catch (e) {
+        failed.add('${source.name} ${_message(e)}');
       }
+      if (!mounted || request != _requestId) return;
     }
 
-    if (!mounted) return;
+    if (!mounted || request != _requestId) return;
     if (usable.isEmpty) {
       setState(() {
         _loading = false;
-        _error =
-            '勾选的源都还没登录（${skipped.join('、')}）\n'
-            '到「设置 → 账号」登录后就能搜了';
+        _error = failed.isNotEmpty
+            ? failed.join('\n')
+            : '勾选的源都还没登录（${skipped.join('、')}）\n'
+                  '到「设置 → 账号」登录后就能搜了';
       });
       return;
     }
 
-    final pages = await Future.wait([
-      for (final source in usable) _safeSearch(source, query, page),
-    ]);
+    final batch = await searchBatch(
+      usable,
+      (source) => _safeSearch(source, query, page),
+      onPreview: page == 1
+          ? (items) {
+              if (mounted && request == _requestId) {
+                setState(() => _items = items);
+              }
+            }
+          : null,
+    );
+    final pages = batch.pages;
 
-    if (!mounted) return;
+    if (!mounted || request != _requestId) return;
 
     if (skipped.isNotEmpty) {
       ScaffoldMessenger.of(
@@ -117,22 +143,23 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
       ).showSnackBar(SnackBar(content: Text('已跳过未登录的源：${skipped.join('、')}')));
     }
 
-    final perSource = <List<ComicItem>>[];
-    final failed = <String>[];
     for (var i = 0; i < pages.length; i++) {
       final result = pages[i];
       if (result.error != null) {
         failed.add('${usable[i].name}：${result.error}');
-        perSource.add(const []);
-      } else {
-        perSource.add(result.items);
+      } else if (result.more == false &&
+          mangaSourceNames.containsKey(usable[i].key)) {
+        _finished.add(usable[i].key);
       }
     }
 
-    final merged = _interleave(perSource);
+    final merged = batch.items;
     setState(() {
       _items = page == 1 ? merged : [..._items, ...merged];
       _loading = false;
+      _hasMore =
+          merged.isNotEmpty &&
+          pages.any((p) => p.error == null && p.more != false);
       _page = page;
       _error = merged.isEmpty && failed.isNotEmpty ? failed.join('\n') : null;
     });
@@ -153,24 +180,6 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
     } on Exception catch (e) {
       return ComicSearchPage(items: const [], page: page, error: _message(e));
     }
-  }
-
-  /// 多源结果轮流取一条，避免第一个源刷屏
-  static List<ComicItem> _interleave(List<List<ComicItem>> lists) {
-    final out = <ComicItem>[];
-    var index = 0;
-    while (true) {
-      var added = false;
-      for (final list in lists) {
-        if (index < list.length) {
-          out.add(list[index]);
-          added = true;
-        }
-      }
-      if (!added) break;
-      index++;
-    }
-    return out;
   }
 
   void _openDetail(ComicItem item) {
@@ -207,7 +216,7 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
             alignment: Alignment.centerRight,
             child: Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: SourceFilter(onToggle: _toggleSource),
+              child: SourceFilter(onChanged: _chooseSources),
             ),
           ),
           Expanded(child: _buildBody()),
@@ -216,22 +225,24 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
     );
   }
 
-  Future<void> _toggleSource(String key, bool on) async {
-    final next = [...AppServices.I.settings.value.enabledSources];
-    if (on) {
-      if (!next.contains(key)) next.add(key);
-    } else {
-      next.remove(key);
-    }
-    if (next.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('至少要保留一个搜索源')));
-      return;
-    }
+  Future<void> _chooseSources(List<String> next) async {
+    final old = AppServices.I.settings.value.enabledSources;
+    final sameGroup =
+        old.any(mangaSourceNames.containsKey) ==
+            next.any(mangaSourceNames.containsKey) &&
+        old.every(mangaSourceNames.containsKey) ==
+            next.every(mangaSourceNames.containsKey);
+    _requestId++;
     await AppServices.I.setEnabledSources(next);
     if (!mounted) return;
-    setState(() {});
-    if (_lastQuery.isNotEmpty) _run();
+    setState(() {
+      _loading = false;
+      _error = null;
+      _items = const [];
+      _newSelection = true;
+      _hasMore = false;
+    });
+    if (sameGroup && _lastQuery.isNotEmpty) await _run();
   }
 
   Widget _buildBody() {
@@ -262,7 +273,7 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
     if (_items.isEmpty) {
       return Center(
         child: Text(
-          '没有搜到结果',
+          _newSelection ? '来源已切换，点搜索查看结果' : '没有搜到结果',
           style: TextStyle(color: Theme.of(context).colorScheme.outline),
         ),
       );
@@ -271,7 +282,7 @@ class _KeywordSearchPageState extends State<KeywordSearchPage> {
     return NotificationListener<ScrollNotification>(
       onNotification: (note) {
         if (note.metrics.pixels > note.metrics.maxScrollExtent - 400) {
-          if (!_loading && _lastQuery.isNotEmpty) {
+          if (!_loading && _hasMore && _lastQuery.isNotEmpty) {
             _run(page: _page + 1);
           }
         }

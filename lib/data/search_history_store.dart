@@ -2,12 +2,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 保存用户在发现页提交的最近搜索关键词。
 class SearchHistoryStore {
+  const SearchHistoryStore({this.key = storageKey});
+  final String key;
   static const storageKey = 'search_history';
   static const maxEntries = 6;
 
   Future<List<String>> read() async {
     final prefs = await SharedPreferences.getInstance();
-    return List<String>.of(prefs.getStringList(storageKey) ?? const <String>[]);
+    return List<String>.of(prefs.getStringList(key) ?? const <String>[]);
   }
 
   /// 将关键词移到顶部，去重后保留最近 [maxEntries] 条。
@@ -16,13 +18,13 @@ class SearchHistoryStore {
     if (trimmed.isEmpty) return read();
     final prefs = await SharedPreferences.getInstance();
     final current = List<String>.of(
-      prefs.getStringList(storageKey) ?? const <String>[],
+      prefs.getStringList(key) ?? const <String>[],
     );
     final next = <String>[
       trimmed,
       ...current.where((e) => e != trimmed).take(maxEntries - 1),
     ];
-    await prefs.setStringList(storageKey, next);
+    await prefs.setStringList(key, next);
     return next;
   }
 
@@ -30,10 +32,10 @@ class SearchHistoryStore {
   Future<List<String>> remove(String query) async {
     final prefs = await SharedPreferences.getInstance();
     final current = List<String>.of(
-      prefs.getStringList(storageKey) ?? const <String>[],
+      prefs.getStringList(key) ?? const <String>[],
     );
     final next = current.where((e) => e != query).toList(growable: false);
-    await prefs.setStringList(storageKey, next);
+    await prefs.setStringList(key, next);
     return next;
   }
 }

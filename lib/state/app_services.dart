@@ -33,6 +33,13 @@ import '../source/image_search/image_search_service.dart';
 import '../source/pixiv/pixiv_source.dart';
 import '../source/hitomi/hitomi_source.dart';
 import '../source/wnacg/wnacg_source.dart';
+import '../source/manga/manga_source.dart';
+import '../source/manga/kuaikan_source.dart';
+import '../source/manga/dongman_source.dart';
+import '../source/manga/guazi_source.dart';
+import '../source/manga/zai_source.dart';
+import '../source/manga/mkzhan_source.dart';
+import '../source/manga/mangadex_source.dart';
 import '../source/r34/r34_source.dart';
 import '../source/sankaku/sankaku_source.dart';
 import '../source/source_registry.dart';
@@ -68,6 +75,7 @@ class AppServices {
   late PixivSource pixiv;
   late HitomiSource hitomi;
   late WnacgSource wnacg;
+  late List<MangaSource> manga;
   late R34Source r34;
   late SankakuSource sankaku;
   late SourceRegistry sources;
@@ -147,6 +155,15 @@ class AppServices {
     );
     hitomi = HitomiSource(transport: _transportOf(settings.value));
     wnacg = WnacgSource(transport: _transportOf(settings.value));
+    final mangaTransport = _transportOf(settings.value);
+    manga = [
+      KuaikanSource(transport: mangaTransport),
+      DongmanSource(transport: mangaTransport),
+      GuaziSource(transport: mangaTransport),
+      ZaiSource(transport: mangaTransport),
+      MkzhanSource(transport: mangaTransport),
+      MangaDexSource(transport: mangaTransport),
+    ];
     r34 = R34Source(
       transport: _transportOf(settings.value),
       apiKey: settings.value.rule34ApiKey,
@@ -171,6 +188,9 @@ class AppServices {
       ..register(sankaku)
       ..register(hitomi)
       ..register(wnacg);
+    for (final source in manga) {
+      sources.register(source);
+    }
 
     final (savedUser, savedAvs, savedPassword) = await AccountStore.load();
     account.value = savedUser;
@@ -214,8 +234,7 @@ class AppServices {
 
   /// 当前设置结构版本
   ///
-  /// 1 -> 2 是 v1.2.0 加了 Pixiv 源。以后再加源就把这个数字 +1，
-  /// 老用户升级时会自动把新源勾上，不用自己去设置里找。
+  /// 5 以前的来源按原逻辑迁移。普通漫画独立成组，升级不会把旧搜索词发送到新站。
   static const int _currentSourcesVersion = 5;
 
   Future<AppSettings> _loadSettings() async {
@@ -306,6 +325,9 @@ class AppServices {
     sankaku.updateTransport(transport);
     hitomi.updateTransport(transport);
     wnacg.updateTransport(transport);
+    for (final source in manga) {
+      source.updateTransport(transport);
+    }
 
     imageSearch.transport = transport;
     imageSearch.configure(
@@ -675,6 +697,12 @@ class AppServices {
       'sankaku': s.sankakuDir,
       'hitomi': s.hitomiDir,
       'wnacg': s.wnacgDir,
+      'kuaikan': s.kuaikanDir,
+      'dongman': s.dongmanDir,
+      'guazi': s.guaziDir,
+      'zaimanhua': s.zaimanhuaDir,
+      'mkzhan': s.mkzhanDir,
+      'mangadex': s.mangadexDir,
     };
 
     final roots = <String, String>{};

@@ -21,6 +21,9 @@ import '../widgets/album_cover.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/source_badge.dart';
 import '../reader_launcher.dart';
+import '../../services/online_bookmark.dart';
+import 'online_reader_page.dart';
+import '../widgets/manga_download_sheet.dart';
 
 class DetailPage extends StatefulWidget {
   const DetailPage({
@@ -49,6 +52,11 @@ class _DetailPageState extends State<DetailPage> {
   bool _favoriteBusy = false;
   bool _offline = false;
   bool _sharing = false;
+  bool _queuing = false;
+  OnlineBookmark? _resume;
+  bool _reverse = false;
+  ComicChapter? get _lastOnline =>
+      _detail?.readable.where((c) => c.id == _resume?.chapterId).firstOrNull;
   int _shareDone = 0;
   int _shareTotal = 0;
 
@@ -117,6 +125,7 @@ class _DetailPageState extends State<DetailPage> {
         throw SourceException('找不到源「${widget.sid.source}」');
       }
       final detail = await source.detail(widget.sid.id);
+      if (detail.canReadOnline) _resume = await OnlineBookmark.read(detail.sid);
       if (!mounted) return;
       setState(() {
         _detail = detail;
@@ -173,6 +182,131 @@ class _DetailPageState extends State<DetailPage> {
       if (t.sid == widget.sid && t.chapterId == chapterId) return t;
     }
     return null;
+  }
+
+  Future<void> _openWeb([ComicChapter? chapter]) async {
+    final url = chapter != null && chapter.webUrl.isNotEmpty
+        ? chapter.webUrl
+        : (_detail?.webUrl ?? '');
+    if (url.isNotEmpty && await PlatformService.openUrl(url)) return;
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('无法打开原站，请稍后重试')));
+    }
+  }
+
+  Future<void> _online(ComicChapter chapter) async {
+    final detail = _detail;
+    final source = _source;
+    if (detail == null || source == null || _offline) return;
+    if (detail.webOnly || chapter.locked) {
+      await _openWeb(chapter);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OnlineReaderPage(
+          detail: detail,
+          source: source,
+          chapter: chapter,
+          initialPage: chapter.id == _resume?.chapterId
+              ? (_resume?.page ?? 0)
+              : 0,
+          onDownload: (c) async {
+            final added = await AppServices.I.downloads.enqueueChapter(
+              detail: detail,
+              chapter: c,
+            );
+            if (!mounted) return;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(content: Text(added > 0 ? '已加入下载队列' : '已下载或已在队列中')),
+              );
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final bookmark = await OnlineBookmark.read(detail.sid);
+    if (!mounted) return;
+    setState(() => _resume = bookmark);
+    await _refreshLocal();
+  }
+
+  Future<void> _pickChapter() async {
+    final detail = _detail!;
+    final chosen = await showModalBottomSheet<ComicChapter>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 580),
+      builder: (_) => ChapterPicker(
+        chapters: detail.chapters,
+        current: _lastOnline ?? detail.chapters.first,
+      ),
+    );
+    if (mounted && chosen != null) _readChapter(chosen);
+  }
+
+  void _readChapter(ComicChapter c) {
+    final task = _taskOf(c.id);
+    final complete =
+        task?.status == DownloadStatus.done && (task?.failed ?? 0) == 0;
+    if (!widget.sid.isManga ||
+        _offline ||
+        complete ||
+        (task == null && _localChapters.contains(c.index))) {
+      _openReader(c.index);
+    } else if (c.locked) {
+      _openWeb(c);
+    } else {
+      _online(c);
+    }
+  }
+
+  Future<void> _pickDownloads() async {
+    if (_queuing) return;
+    final d = _detail!;
+    final ready = {..._localChapters};
+    for (final t in AppServices.I.downloads.tasks.where(
+      (t) => t.sid == d.sid,
+    )) {
+      if (t.status == DownloadStatus.failed) {
+        ready.remove(t.chapterIndex);
+      } else {
+        ready.add(t.chapterIndex);
+      }
+    }
+    final offered = d.readable.where((c) => !ready.contains(c.index)).toList();
+    if (offered.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('公开章节已下载或已在队列中')));
+      return;
+    }
+    final chosen = await showModalBottomSheet<List<ComicChapter>>(
+      context: context,
+      constraints: const BoxConstraints(maxWidth: 560),
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => MangaDownloadSheet(chapters: offered),
+    );
+    if (!mounted || chosen == null || chosen.isEmpty) return;
+    setState(() => _queuing = true);
+    try {
+      final n = await AppServices.I.downloads.enqueueAlbum(d, chapters: chosen);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已将 $n 话加入下载队列')));
+      }
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('加入队列失败，请检查下载目录')));
+      }
+    } finally {
+      if (mounted) setState(() => _queuing = false);
+    }
   }
 
   Future<void> _downloadAll() async {
@@ -327,7 +461,11 @@ class _DetailPageState extends State<DetailPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      detail.chapters.isEmpty
+                      detail.webOnly
+                          ? '原站阅读'
+                          : detail.sid.isManga && !_offline
+                          ? '${detail.chapters.length} 话 · ${detail.readable.length} 话公开'
+                          : detail.chapters.isEmpty
                           ? '单章'
                           : '共 ${detail.chapters.length} 话',
                       style: theme.textTheme.bodySmall,
@@ -364,7 +502,9 @@ class _DetailPageState extends State<DetailPage> {
 
     final detail = _detail!;
     final chapters = detail.chapters;
-    final isSingle = chapters.isEmpty;
+    final manga = widget.sid.isManga && !_offline;
+    final first = detail.readable.firstOrNull;
+    final isSingle = chapters.isEmpty && !detail.webOnly;
     final isVideo = detail.mediaKind.isVideo;
     final rows = isSingle
         ? [
@@ -375,6 +515,8 @@ class _DetailPageState extends State<DetailPage> {
               order: 1,
             ),
           ]
+        : _reverse
+        ? chapters.reversed.toList()
         : chapters;
 
     final theme = Theme.of(context);
@@ -390,7 +532,23 @@ class _DetailPageState extends State<DetailPage> {
               style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
             ),
           ),
-        if (isVideo) ...[
+        if (detail.webOnly) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: FilledButton.icon(
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('在原站阅读'),
+              onPressed: () => _openWeb(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(
+              '当前来源提供作品检索和原站阅读，暂不支持应用内下载。',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ] else if (isVideo) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             child: Container(
@@ -440,6 +598,27 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
         ] else ...[
+          if (manga)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: FilledButton.icon(
+                icon: Icon(
+                  first == null ? Icons.open_in_new : Icons.menu_book_rounded,
+                  size: 19,
+                ),
+                onPressed: first == null
+                    ? () => _openWeb()
+                    : () => _online(_lastOnline ?? first),
+                label: Text(
+                  first == null
+                      ? '在原站查看'
+                      : _lastOnline == null
+                      ? '在线阅读'
+                      : '继续在线阅读 · 第 ${_lastOnline!.index} 话',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
           if (_offline)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -481,6 +660,16 @@ class _DetailPageState extends State<DetailPage> {
                     child: Text(
                       '本地共 ${_localChapters.length} 话',
                       style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  )
+                else if (manga)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _queuing || first == null
+                          ? null
+                          : _pickDownloads,
+                      icon: const Icon(Icons.download_outlined, size: 19),
+                      label: Text(_queuing ? '正在加入队列' : '选择下载'),
                     ),
                   )
                 else
@@ -658,6 +847,36 @@ class _DetailPageState extends State<DetailPage> {
         itemBuilder: (context, i) {
           if (i == 0) return split ? const SizedBox(height: 12) : header;
           if (i == 1) {
+            if (detail.webOnly) return const SizedBox.shrink();
+            if (manga) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('章节', style: theme.textTheme.titleLarge),
+                    ),
+                    IconButton(
+                      tooltip: '查找章节',
+                      onPressed: _pickChapter,
+                      icon: const Icon(Icons.search_rounded),
+                    ),
+                    IconButton(
+                      tooltip: _reverse ? '恢复正序' : '倒序排列',
+                      onPressed: () => setState(() => _reverse = !_reverse),
+                      icon: Icon(
+                        _reverse ? Icons.arrow_upward : Icons.arrow_downward,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '在原站查看',
+                      onPressed: () => _openWeb(),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 20),
+                    ),
+                  ],
+                ),
+              );
+            }
             return Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
               child: Text(
@@ -1078,25 +1297,33 @@ class _DetailPageState extends State<DetailPage> {
       ),
       subtitle: isVideo
           ? const Text('视频内容 · 暂不支持下载和内置播放')
-          : _taskSubtitle(task) ?? _localSubtitle(chapter.index),
-      leading: SizedBox(
-        width: 28,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            '${chapter.index}',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+          : _taskSubtitle(task) ??
+                _localSubtitle(chapter.index) ??
+                (chapter.locked
+                    ? const Text('请在原站查看')
+                    : !_offline && chapter.id == _resume?.chapterId
+                    ? Text('上次读到第 ${_resume!.page + 1} 页')
+                    : null),
+      leading: detail.sid.isManga && !_offline
+          ? null
+          : SizedBox(
+              width: 28,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${chapter.index}',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
       onTap: isVideo
           ? (detail.webUrl.trim().isEmpty
                 ? null
                 : () => PlatformService.openUrl(detail.webUrl.trim()))
-          : () => _openReader(chapter.index),
+          : () => _readChapter(chapter),
       trailing: isVideo
           ? IconButton(
               icon: const Icon(Icons.open_in_new),
@@ -1107,6 +1334,14 @@ class _DetailPageState extends State<DetailPage> {
             )
           : _offline
           ? Icon(Icons.check_circle, color: AppTheme.success(context))
+          : chapter.locked &&
+                task == null &&
+                !_localChapters.contains(chapter.index)
+          ? IconButton(
+              tooltip: '原站章节',
+              onPressed: () => _openWeb(chapter),
+              icon: const Icon(Icons.lock_outline_rounded, size: 19),
+            )
           : _taskTrailing(task, detail, chapter),
     );
   }

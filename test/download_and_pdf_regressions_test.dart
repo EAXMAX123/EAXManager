@@ -152,6 +152,51 @@ void main() {
     }
   });
 
+  test('漫画 CDN 使用不同于网址的图片编码，按内容保存并可续传，坏图依然失败', () async {
+    final dio = Dio();
+    addTearDown(() => dio.close(force: true));
+    final png = image.encodePng(image.Image(width: 8, height: 8));
+    var bytes = png;
+    var requests = 0;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (o, h) {
+          requests++;
+          h.resolve(
+            Response<List<int>>(
+              requestOptions: o,
+              statusCode: 200,
+              data: bytes,
+            ),
+          );
+        },
+      ),
+    );
+    final downloader = ChapterDownloader(dio: dio, retryPerImage: 0);
+    Future<ChapterResult> run(int chapter) => downloader.download(
+      sid: const SourceId('mkzhan', '132'),
+      plan: ChapterPlan(
+        images: [
+          const ChapterImage(
+            url: 'https://example.invalid/part.jpg',
+            fileName: '1.jpg',
+          ),
+        ],
+      ),
+      chapterIndex: chapter,
+      root: root,
+    );
+    final result = await run(1);
+    expect(result.failed, 0);
+    final file = (await JmStorage.listImages(result.dir)).single;
+    expect(file.path, endsWith('.png'));
+    expect(await file.readAsBytes(), png);
+    expect((await run(1)).skipped, 1);
+    expect(requests, 1);
+    bytes = png.sublist(0, png.length - 12);
+    expect((await run(2)).failed, 1);
+  });
+
   test('绅士漫画重试补回损坏的本地页，截断的 PNG 不能算成功', () async {
     final dio = Dio();
     addTearDown(() => dio.close(force: true));

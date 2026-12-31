@@ -88,6 +88,13 @@ class FakeSource implements ComicSource {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class FakeMangaSource extends FakeSource {
+  @override
+  String get key => 'zaimanhua';
+  @override
+  String get name => '再漫画';
+}
+
 void main() {
   late FakeSource source;
   setUp(() {
@@ -111,6 +118,36 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
   }
+
+  testWidgets('多源先显示快速结果，慢站补齐时不挪动已显示条目，清空后旧响应失效', (tester) async {
+    final fast = FakeMangaSource();
+    AppServices.I.sources.register(fast);
+    AppServices.I.settings.value = const AppSettings(
+      enabledSources: ['jm', 'zaimanhua'],
+    );
+    await showHome(tester);
+    await tester.pumpAndSettle();
+    await search(tester, 'first');
+    fast.searches.first.complete('quick');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('quick-0'), findsOneWidget);
+    final before = tester.getTopLeft(find.text('quick-0'));
+    source.searches.first.complete('slow');
+    await tester.pumpAndSettle();
+    expect(find.text('quick-0'), findsOneWidget);
+    expect(find.text('slow-0'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('quick-0')), before);
+    await search(tester, 'second');
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pump();
+    fast.searches.last.complete('old-fast');
+    await tester.pump();
+    expect(find.text('old-fast-0'), findsNothing);
+    source.searches.last.complete('old-slow');
+    await tester.pumpAndSettle();
+    expect(find.text('old-slow-0'), findsNothing);
+  });
 
   testWidgets(
     'opening discovery is passive and a late response cannot undo clear',

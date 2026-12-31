@@ -22,6 +22,7 @@ import '../../jm/jm_exception.dart';
 import '../../source/comic_source.dart';
 import '../../state/app_services.dart';
 import '../../state/result_feed.dart';
+import '../../state/search_batch.dart';
 import '../widgets/album_tile.dart';
 import '../widgets/mascot_empty_state.dart';
 import '../widgets/responsive_album_list.dart';
@@ -48,7 +49,19 @@ class _HomePageState extends State<HomePage>
   SearchMode _lastMode = SearchMode.parse('site');
   List<ComicSource> _lastSources = [];
 
-  final _historyStore = SearchHistoryStore();
+  List<String> get _selected => AppServices.I.settings.value.enabledSources;
+  bool get _mangaOnly =>
+      _selected.isNotEmpty && _selected.every(mangaSourceNames.containsKey);
+  String get _selectionKey => _selected.join('|');
+  late String _previousSelection;
+  SearchHistoryStore get _historyStore => _mangaOnly
+      ? const SearchHistoryStore(key: 'manga_search_history')
+      : _selected.any(mangaSourceNames.containsKey)
+      ? const SearchHistoryStore(key: 'mixed_search_history')
+      : const SearchHistoryStore();
+  Map<String, String> get _modes => _mangaOnly
+      ? const {'site': '综合', 'work': '作品', 'author': '作者'}
+      : jmSearchModeNames;
   final _searchFocus = FocusNode();
   List<String> _history = const [];
   int _historyRevision = 0;
@@ -64,6 +77,9 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
+    _previousSelection = _selectionKey;
+    AppServices.I.settings.addListener(_selectionChanged);
+    _normalizeRankSelection();
     _tabs.addListener(_onTabChanged);
     _searchFocus.addListener(_onSearchFocusChanged);
     unawaited(_updateHistory(_historyStore.read));
@@ -114,6 +130,7 @@ class _HomePageState extends State<HomePage>
 
   @override
   void dispose() {
+    AppServices.I.settings.removeListener(_selectionChanged);
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
     _tabs.dispose();
@@ -249,7 +266,7 @@ class _HomePageState extends State<HomePage>
                 onSubmitted: (_) => _submitSearch(),
                 onTapOutside: (_) => _searchFocus.unfocus(),
                 decoration: InputDecoration(
-                  hintText: '搜索作品、作者或标签',
+                  hintText: _mangaOnly ? '搜索漫画名或作者' : '搜索作品、作者或标签',
                   hintMaxLines: 1,
                   prefixIcon: AnimatedScale(
                     scale: _searchFocus.hasFocus ? 1.1 : 1,
@@ -312,7 +329,9 @@ class _HomePageState extends State<HomePage>
                             child: Row(
                               children: [
                                 Expanded(child: _modeChips()),
-                                SourceFilter(onToggle: _toggleSource),
+                                SourceFilter(
+                                  onChanged: AppServices.I.setEnabledSources,
+                                ),
                               ],
                             ),
                           ),
@@ -417,7 +436,7 @@ class _HomePageState extends State<HomePage>
             onOpened: _searchFocus.unfocus,
             onSelected: (key) => setState(() => _mode = key),
             itemBuilder: (context) => [
-              for (final entry in jmSearchModeNames.entries)
+              for (final entry in _modes.entries)
                 CheckedPopupMenuItem(
                   value: entry.key,
                   checked: _mode == entry.key,
@@ -433,7 +452,7 @@ class _HomePageState extends State<HomePage>
                   children: [
                     Flexible(
                       child: Text(
-                        jmSearchModeNames[_mode]!,
+                        _modes[_mode]!,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           color: Theme.of(context).colorScheme.tertiary,
@@ -459,7 +478,7 @@ class _HomePageState extends State<HomePage>
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: jmSearchModeNames.entries
+        children: _modes.entries
             .map(
               (e) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -500,22 +519,29 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 搜索源可多选，合并展示各站结果。
-  Future<void> _toggleSource(String key, bool on) async {
-    _searchFocus.unfocus();
-    final next = [...AppServices.I.settings.value.enabledSources];
-    if (on) {
-      if (!next.contains(key)) next.add(key);
-    } else {
-      next.remove(key);
-    }
-    if (next.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('至少要保留一个搜索源')));
-      return;
-    }
-    await AppServices.I.setEnabledSources(next);
-    if (mounted) setState(() {});
+  void _selectionChanged() {
+    if (!mounted || _previousSelection == _selectionKey) return;
+    final old = _previousSelection.split('|');
+    final changedGroup =
+        old.any(mangaSourceNames.containsKey) !=
+            _selected.any(mangaSourceNames.containsKey) ||
+        old.every(mangaSourceNames.containsKey) != _mangaOnly;
+    _previousSelection = _selectionKey;
+    final submitted =
+        _lastQuery.isNotEmpty && _searchController.text.trim() == _lastQuery;
+    if (changedGroup && submitted) _searchController.clear();
+    setState(() {
+      if (!_modes.containsKey(_mode)) _mode = 'site';
+      _lastQuery = '';
+      _lastSources = [];
+      _searchFeed.clear();
+      _rankFeed.clear();
+      _normalizeRankSelection();
+      _history = const [];
+    });
+    unawaited(_updateHistory(_historyStore.read));
+    if (!changedGroup && submitted) unawaited(_doSearch());
+    if (_tabs.index == 1) unawaited(_loadRank());
   }
 
   Future<void> _doSearch({int page = 1}) async {
@@ -575,9 +601,18 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    final pages = await Future.wait([
-      for (final source in usable) _safeSearch(source, query, mode, page),
-    ]);
+    final batch = await searchBatch(
+      usable,
+      (source) => _safeSearch(source, query, mode, page),
+      onPreview: page == 1
+          ? (items) {
+              if (mounted && _searchFeed.accepts(revision)) {
+                setState(() => _searchFeed.items = items);
+              }
+            }
+          : null,
+    );
+    final pages = batch.pages;
 
     if (!mounted || !_searchFeed.accepts(revision)) return;
 
@@ -587,20 +622,29 @@ class _HomePageState extends State<HomePage>
       ).showSnackBar(SnackBar(content: Text('已跳过未登录的源：${skipped.join('、')}')));
     }
 
-    final perSource = <List<ComicItem>>[];
     var total = 0;
     for (var i = 0; i < pages.length; i++) {
       final result = pages[i];
       if (result.error != null) {
         failed.add('${usable[i].name}：${result.error}');
-        perSource.add(const []);
       } else {
-        perSource.add(result.items);
         total += result.total;
       }
     }
 
-    final merged = _interleave(perSource);
+    final merged = batch.items;
+    _lastSources = [
+      for (final (i, source) in usable.indexed)
+        if (!mangaSourceNames.containsKey(source.key) || pages[i].more != false)
+          source,
+    ];
+    final newLength =
+        (page == 1 ? 0 : _searchFeed.items.length) + merged.length;
+    if (pages.every((e) => e.more == false || e.error != null)) {
+      total = newLength;
+    } else if (pages.any((e) => e.more == true) && total <= newLength) {
+      total = newLength + 1;
+    }
     setState(() {
       if (merged.isEmpty && failed.isNotEmpty) {
         _searchFeed.fail(revision, failed.join('\n'));
@@ -629,33 +673,16 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 多源结果轮流取一条，避免第一个源刷屏
-  static List<ComicItem> _interleave(List<List<ComicItem>> lists) {
-    final out = <ComicItem>[];
-    var index = 0;
-    while (true) {
-      var added = false;
-      for (final list in lists) {
-        if (index < list.length) {
-          out.add(list[index]);
-          added = true;
-        }
-      }
-      if (!added) break;
-      index++;
-    }
-    return out;
-  }
-
   // ==================== 排行榜 ====================
 
   /// 有排行榜的源（按注册顺序）
   List<ComicSource> get _rankSources => [
     for (final source in AppServices.I.sources.all)
-      if (source.rankTimes.isNotEmpty) source,
+      if (_selected.contains(source.key) && source.rankTimes.isNotEmpty) source,
   ];
 
-  ComicSource? get _rankSourceOf => AppServices.I.sources.of(_rankSource);
+  ComicSource? get _rankSourceOf =>
+      _rankSources.where((s) => s.key == _rankSource).firstOrNull;
 
   List<RankOption> get _rankTimeOptions => _rankSourceOf?.rankTimes ?? const [];
 
@@ -670,7 +697,7 @@ class _HomePageState extends State<HomePage>
     final sources = _rankSources;
     if (sources.isEmpty) return;
 
-    if (AppServices.I.sources.of(_rankSource)?.rankTimes.isEmpty ?? true) {
+    if (_rankSourceOf == null) {
       _rankSource = sources.first.key;
     }
     final source = _rankSourceOf;
